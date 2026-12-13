@@ -16,12 +16,12 @@
         <!-- Java release version - override with -Djava.compiler.release=21 for local builds on JDK 21 -->
         <java.compiler.release>25</java.compiler.release>
         <!-- Utilities not managed by Spring Boot BOM -->
-        <guava.version>33.4.0-jre</guava.version>
-        <kryo.version>5.5.0</kryo.version>
-        <zxing.version>3.5.3</zxing.version>
+        <guava.version>33.8.0-jre</guava.version>
+        <kryo.version>5.7.1</kryo.version>
+        <zxing.version>3.5.4</zxing.version>
         <barcode4j.version>2.1</barcode4j.version>
-        <apache.commonscodec.version>1.17.1</apache.commonscodec.version>
-        <apache.collections4.version>4.4</apache.collections4.version>
+        <apache.commonscodec.version>1.23.0</apache.commonscodec.version>
+        <apache.collections4.version>4.6.0</apache.collections4.version>
     </properties>
 
     <modules>
@@ -131,7 +131,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.13.0</version>
+                <version>3.16.0</version>
                 <configuration>
                     <release>${java.compiler.release}</release>
                 </configuration>
@@ -139,7 +139,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <version>3.5.2</version>
+                <version>3.7.0</version>
                 <configuration>
                     <skip>false</skip>
                     <failIfNoTests>false</failIfNoTests>
@@ -154,7 +154,7 @@
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <version>0.8.13</version>
+                <version>0.8.16</version>
                 <executions>
                     <execution>
                         <id>default-prepare-agent</id>
