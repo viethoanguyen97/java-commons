@@ -39,7 +39,7 @@ jobs:
           # Review Dependabot PRs too. Dependabot-triggered runs only get Dependabot
           # secrets, so CLAUDE_CODE_OAUTH_TOKEN must also be set under
           # Settings > Secrets and variables > Dependabot.
-          allowed_bots: 'dependabot[bot]'
+          allowed_bots: 'dependabot[bot],github-actions[bot]'
           plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
           plugins: 'code-review@claude-code-plugins'
           prompt: '/code-review:code-review ${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
