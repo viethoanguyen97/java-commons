@@ -1,7 +1,7 @@
-name: Dependabot Auto-Approve
+name: Dependabot Auto-Merge
 
-# Runs after the CI workflow finishes. Approves the Dependabot PR only when
-# every CI job passed for the PR's current head commit.
+# Runs after the CI workflow finishes. Approves and merges the Dependabot PR only
+# when every CI job passed for the PR's current head commit.
 # This workflow never checks out or runs PR code, so the write token is safe here.
 on:
   workflow_run:
@@ -10,18 +10,20 @@ on:
 
 permissions:
   pull-requests: write
-  contents: read
+  contents: write
 
 jobs:
-  approve:
-    name: Approve Dependabot PR
+  approve-and-merge:
+    name: Approve and merge Dependabot PR
     runs-on: ubuntu-latest
+    # Filter on the branch, not the actor: the actor is whoever triggered the CI run
+    # (e.g. a person who clicked "Update branch"). The step below checks the PR author.
     if: >
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.actor.login == 'dependabot[bot]'
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     steps:
-      - name: Approve PR
+      - name: Approve and merge PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -49,3 +51,7 @@ jobs:
 
           gh pr review "$number" --repo "$REPO" --approve \
             --body "All CI checks passed. Auto-approved Dependabot update."
+
+          # --match-head-commit refuses the merge if the PR moved after CI ran.
+          gh pr merge "$number" --repo "$REPO" --merge --delete-branch \
+            --match-head-commit "$HEAD_SHA"
