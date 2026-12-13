@@ -12,7 +12,7 @@
     <properties>
         <project.version>1.0</project.version>
         <!-- Spring Boot version - all Spring/Hibernate/Jackson/JUnit/etc. versions are managed by BOM -->
-        <spring.boot.version>4.0.3</spring.boot.version>
+        <spring.boot.version>4.2.0</spring.boot.version>
         <!-- Java release version - override with -Djava.compiler.release=21 for local builds on JDK 21 -->
         <java.compiler.release>25</java.compiler.release>
         <!-- Utilities not managed by Spring Boot BOM -->
