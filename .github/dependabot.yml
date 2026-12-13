@@ -1,0 +1,113 @@
+version: 2
+
+# Cadence:
+#   daily  - major updates, and every Spring (org.springframework*) update of any size
+#   weekly - patch and minor updates of everything else
+#   security updates are raised as soon as an advisory is published, independent of schedule
+#
+# Each ecosystem has two blocks for the same directory. Dependabot requires the
+# combination package-ecosystem + directory + target-branch to be unique, so the
+# weekly block sets target-branch explicitly (master is the default branch anyway).
+# Security updates always use the default branch and follow the daily blocks' groups.
+
+updates:
+  # ---------- Maven: daily (security, major, all Spring) ----------
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "java"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    allow:
+      - dependency-name: "org.springframework*"
+      - dependency-name: "*"
+        update-types: [ "version-update:semver-major" ]
+    groups:
+      # Security fixes (requires "Dependabot security updates" enabled in repo settings)
+      maven-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      spring:
+        applies-to: version-updates
+        patterns:
+          - "org.springframework*"
+      maven-major:
+        applies-to: version-updates
+        update-types:
+          - "major"
+
+  # ---------- Maven: weekly (patch + minor, Spring excluded) ----------
+  - package-ecosystem: "maven"
+    directory: "/"
+    target-branch: "master"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "java"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    ignore:
+      - dependency-name: "org.springframework*"
+      - dependency-name: "*"
+        update-types: [ "version-update:semver-major" ]
+    groups:
+      maven-patch-and-minor:
+        update-types:
+          - "patch"
+          - "minor"
+
+  # ---------- GitHub Actions: daily (security, major) ----------
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "ci"
+    allow:
+      - dependency-name: "*"
+        update-types: [ "version-update:semver-major" ]
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      actions-major:
+        applies-to: version-updates
+        update-types:
+          - "major"
+
+  # ---------- GitHub Actions: weekly (patch + minor) ----------
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "master"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "ci"
+    ignore:
+      - dependency-name: "*"
+        update-types: [ "version-update:semver-major" ]
+    groups:
+      actions-patch-and-minor:
+        update-types:
+          - "patch"
+          - "minor"

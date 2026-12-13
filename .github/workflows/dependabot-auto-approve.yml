@@ -1,0 +1,51 @@
+name: Dependabot Auto-Approve
+
+# Runs after the CI workflow finishes. Approves the Dependabot PR only when
+# every CI job passed for the PR's current head commit.
+# This workflow never checks out or runs PR code, so the write token is safe here.
+on:
+  workflow_run:
+    workflows: [ CI ]
+    types: [ completed ]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  approve:
+    name: Approve Dependabot PR
+    runs-on: ubuntu-latest
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    steps:
+      - name: Approve PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+
+          pr=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --state open \
+            --json number,author,headRefOid \
+            --jq '.[] | select(.author.login == "app/dependabot" or .author.login == "dependabot[bot]") | "\(.number) \(.headRefOid)"')
+
+          if [ -z "$pr" ]; then
+            echo "No open Dependabot PR for branch $HEAD_BRANCH; skipping."
+            exit 0
+          fi
+
+          read -r number pr_sha <<< "$pr"
+
+          # Skip if new commits landed after this CI run; their own CI run will re-trigger us.
+          if [ "$pr_sha" != "$HEAD_SHA" ]; then
+            echo "PR #$number head ($pr_sha) differs from CI head ($HEAD_SHA); skipping."
+            exit 0
+          fi
+
+          gh pr review "$number" --repo "$REPO" --approve \
+            --body "All CI checks passed. Auto-approved Dependabot update."
