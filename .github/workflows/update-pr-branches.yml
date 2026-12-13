@@ -1,0 +1,54 @@
+name: Update PR Branches
+
+# Whenever master moves, merge it into every open, non-draft PR that targets master,
+# so the "branch must be up to date before merging" rule doesn't leave PRs stuck.
+# Uses GitHub's "Update branch" API: a merge commit, never a rebase or force-push.
+# This workflow never checks out or runs PR code.
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+concurrency:
+  group: update-pr-branches
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    name: Merge master into open PRs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update PR branches
+        env:
+          # Commits pushed with GITHUB_TOKEN do not start other workflows, so CI would
+          # not re-run on the updated PRs and they could not be merged. Set the
+          # PR_UPDATE_TOKEN secret (fine-grained PAT or GitHub App token with
+          # Contents and Pull requests read/write) so the update triggers CI.
+          GH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+          USING_PAT: ${{ secrets.PR_UPDATE_TOKEN != '' }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+
+          if [ "$USING_PAT" != "true" ]; then
+            echo "::warning::PR_UPDATE_TOKEN is not set; updated PRs will not re-run CI."
+          fi
+
+          gh pr list --repo "$REPO" --base master --state open --limit 100 \
+            --json number,isDraft,headRefOid \
+            --jq '.[] | select(.isDraft | not) | "\(.number) \(.headRefOid)"' |
+          while read -r number sha; do
+            # expected_head_sha makes GitHub refuse the update if the PR moved meanwhile.
+            if out=$(gh api -X PUT "repos/$REPO/pulls/$number/update-branch" \
+                  -f expected_head_sha="$sha" 2>&1); then
+              echo "PR #$number: merging master in"
+            elif grep -qi "no new commits" <<< "$out"; then
+              echo "PR #$number: already up to date"
+            else
+              echo "::warning::PR #$number not updated (conflict or no access): $out"
+            fi
+          done
