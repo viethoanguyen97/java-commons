@@ -16,10 +16,12 @@ jobs:
   approve-and-merge:
     name: Approve and merge Dependabot PR
     runs-on: ubuntu-latest
+    # Filter on the branch, not the actor: the actor is whoever triggered the CI run
+    # (e.g. a person who clicked "Update branch"). The step below checks the PR author.
     if: >
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.actor.login == 'dependabot[bot]'
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     steps:
       - name: Approve and merge PR
         env:
