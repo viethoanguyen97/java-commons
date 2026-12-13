@@ -1,0 +1,58 @@
+version: 2
+updates:
+  # Maven dependencies (root POM; Dependabot follows the <modules> declared there)
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "java"
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    groups:
+      # Security fixes (requires "Dependabot security updates" enabled in repo settings)
+      maven-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      # Routine version updates, split by semver severity
+      maven-patch-and-minor:
+        applies-to: version-updates
+        update-types:
+          - "patch"
+          - "minor"
+      maven-major:
+        applies-to: version-updates
+        update-types:
+          - "major"
+
+  # GitHub Actions used in .github/workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+      actions-patch-and-minor:
+        applies-to: version-updates
+        update-types:
+          - "patch"
+          - "minor"
+      actions-major:
+        applies-to: version-updates
+        update-types:
+          - "major"
