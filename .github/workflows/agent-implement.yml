@@ -66,12 +66,11 @@ jobs:
           fi
           git log --oneline -3
 
-      - name: Set up JDK 25 with Maven
+      - name: Set up JDK 25 (Maven comes with the runner)
         uses: actions/setup-java@v6
         with:
           java-version: '25'
           distribution: 'temurin'
-          maven-version: '3.9.9'
           cache: maven
 
       - name: Collect issue and plan

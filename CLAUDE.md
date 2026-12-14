@@ -8,7 +8,7 @@ with module-specific notes and pitfalls; read it before changing that module.
 - **Group ID:** `com.hovispace`
 - **Java Version:** 25
 - **Spring Boot:** 4.2.0 (manages Spring Framework 7.x, Spring Data 4.x, Spring Kafka 4.x, Spring Batch 6.x, Hibernate 7.x, Testcontainers 2.x)
-- **Build Tool:** Apache Maven 3.9.9 (no wrapper; CI installs Maven via `actions/setup-java`)
+- **Build Tool:** Apache Maven 3.9+ (no wrapper; CI uses the runner's preinstalled Maven). `maven-enforcer-plugin` fails the build early on Maven < 3.9 or a JDK older than the release (25).
 
 ---
 

@@ -16,12 +16,11 @@ jobs:
           # Spotless ratchets against origin/master, so it needs history
           fetch-depth: 0
 
-      - name: Set up JDK 25 with Maven
+      - name: Set up JDK 25 (Maven comes with the runner)
         uses: actions/setup-java@v6
         with:
           java-version: '25'
           distribution: 'temurin'
-          maven-version: '3.9.9'
 
       - name: Cache Maven packages
         uses: actions/cache@v6
@@ -36,7 +35,7 @@ jobs:
         run: find ~/.m2/repository \( -name "*.lastUpdated" -o -name "resolver-status.properties" \) -delete 2>/dev/null || true
 
       - name: Compile
-        run: mvn clean install -DskipTests
+        run: mvn -B -v && mvn clean install -DskipTests
 
       - name: Check formatting of changed files
         run: mvn spotless:check
@@ -48,12 +47,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up JDK 25 with Maven
+      - name: Set up JDK 25 (Maven comes with the runner)
         uses: actions/setup-java@v6
         with:
           java-version: '25'
           distribution: 'temurin'
-          maven-version: '3.9.9'
 
       - name: Cache Maven packages
         uses: actions/cache@v6
@@ -81,12 +79,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up JDK 25 with Maven
+      - name: Set up JDK 25 (Maven comes with the runner)
         uses: actions/setup-java@v6
         with:
           java-version: '25'
           distribution: 'temurin'
-          maven-version: '3.9.9'
 
       - name: Cache Maven packages
         uses: actions/cache@v6
@@ -116,12 +113,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up JDK 25 with Maven
+      - name: Set up JDK 25 (Maven comes with the runner)
         uses: actions/setup-java@v6
         with:
           java-version: '25'
           distribution: 'temurin'
-          maven-version: '3.9.9'
 
       - name: Cache Maven packages
         uses: actions/cache@v6

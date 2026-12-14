@@ -87,13 +87,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up JDK 25 with Maven
+      - name: Set up JDK 25 (Maven comes with the runner)
         if: steps.pr.outputs.skip == 'false'
         uses: actions/setup-java@v6
         with:
           java-version: '25'
           distribution: 'temurin'
-          maven-version: '3.9.9'
           cache: maven
 
       - name: Collect failure log and PR
