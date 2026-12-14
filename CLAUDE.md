@@ -48,6 +48,9 @@ mvn spotless:check                                # what CI runs
 architecture rules pass, and the integration tests of touched modules pass (CI runs them if Docker
 is not available locally). New behaviour comes with a test.
 
+`.mvn/maven.config` raises Maven's HTTP retries, because Maven Central rate-limits CI runners (`429 Too Many Requests`).
+A 429 in a CI log is infrastructure, not a code failure: rerun the job.
+
 Integration tests start their own infrastructure with **Testcontainers** (Kafka, Elasticsearch).
 Never point a test at a fixed `localhost` service; register container addresses with
 `@DynamicPropertySource`.

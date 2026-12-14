@@ -54,7 +54,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          # Own key: test runs download what Compile (-DskipTests) never fetches, e.g. the Surefire
+          # JUnit provider. With the shared key the cache was already taken, so every test job
+          # re-downloaded it from Maven Central and hit 429 rate limits.
+          key: ${{ runner.os }}-maven-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: ${{ runner.os }}-maven-
 
       - name: Run Unit Tests
@@ -79,7 +82,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          # Own key: test runs download what Compile (-DskipTests) never fetches, e.g. the Surefire
+          # JUnit provider. With the shared key the cache was already taken, so every test job
+          # re-downloaded it from Maven Central and hit 429 rate limits.
+          key: ${{ runner.os }}-maven-test-${{ hashFiles('**/pom.xml') }}
           restore-keys: ${{ runner.os }}-maven-
 
       - name: Run Integration Tests
