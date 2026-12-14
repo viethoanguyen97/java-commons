@@ -1,0 +1,250 @@
+name: Agent Intake
+
+# Issue -> triage -> plan -> owner approval. Phase 1 of the agent workflow (see docs/adr/0001).
+#
+#   label agent:triage (issue templates set it)   -> triage job (Haiku, .claude/agents/triage.md)
+#       ready      -> labels type/module/size, agent:plan, then the plan job runs in the same run
+#       needs-info -> comment with questions + needs-human; the owner's reply re-runs triage
+#   label agent:plan, or owner reply while planning -> plan job (Opus, .claude/agents/architect.md)
+#       ADR committed to branch agent/issue-<n>, plan posted as a comment, label agent:planned
+#   owner comments "/replan <feedback>" on a planned issue -> plan job again
+#   owner comments "/approve" on a planned issue  -> label agent:ready (implementation, Phase 2)
+#
+# Only the repository owner can start any of this. Claude never gets a write token: it writes
+# .agent/*.json|md files, and the shell steps below validate them and act on GitHub.
+on:
+  issues:
+    types: [ labeled ]
+  issue_comment:
+    types: [ created ]
+
+concurrency:
+  group: agent-intake-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: read
+  id-token: write
+
+jobs:
+  route:
+    name: Route
+    runs-on: ubuntu-latest
+    # Issues only (issue_comment also fires for PRs); the owner only.
+    if: github.event.issue.pull_request == null && github.actor == github.repository_owner
+    outputs:
+      triage: ${{ steps.route.outputs.triage }}
+      plan: ${{ steps.route.outputs.plan }}
+      approve: ${{ steps.route.outputs.approve }}
+    steps:
+      - name: Decide what to run
+        id: route
+        env:
+          EVENT: ${{ github.event_name }}
+          LABEL: ${{ github.event.label.name }}
+          LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}
+          COMMENT: ${{ github.event.comment.body }}
+        run: |
+          set -euo pipefail
+          has() { jq -e --arg l "$1" 'index($l) != null' <<< "$LABELS" > /dev/null; }
+          triage=false; plan=false; approve=false
+          first_line=$(printf '%s\n' "$COMMENT" | head -1 | tr -d '\r' | sed 's/[[:space:]]*$//')
+
+          if [ "$EVENT" = "issues" ]; then
+            [ "$LABEL" = "agent:triage" ] && triage=true
+            [ "$LABEL" = "agent:plan" ] && plan=true
+          else
+            if has "agent:planned" && [ "$first_line" = "/approve" ]; then
+              approve=true
+            elif has "agent:planned" && [[ "$first_line" == /replan* ]]; then
+              plan=true
+            elif has "needs-human" && has "agent:triage"; then
+              triage=true
+            elif has "needs-human" && has "agent:plan"; then
+              plan=true
+            fi
+          fi
+          echo "triage=$triage plan=$plan approve=$approve"
+          { echo "triage=$triage"; echo "plan=$plan"; echo "approve=$approve"; } >> "$GITHUB_OUTPUT"
+
+  triage:
+    name: Triage
+    needs: route
+    if: needs.route.outputs.triage == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.apply.outputs.ready }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ISSUE: ${{ github.event.issue.number }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Collect issue
+        run: mkdir -p .agent && bash .github/scripts/agent-issue-context.sh "$ISSUE" > .agent/issue.md
+
+      - name: Triage with Claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: >-
+            --model haiku
+            --max-turns 20
+            --allowedTools "Read,Glob,Grep,Write(.agent/triage.json)"
+            --disallowedTools "Bash,Edit,WebFetch,WebSearch"
+          prompt: |
+            Act as the triage agent defined in .claude/agents/triage.md; follow it exactly.
+            The issue (#${{ github.event.issue.number }}) with its comments is in .agent/issue.md.
+            Write your result to .agent/triage.json.
+
+      - name: Apply triage result
+        id: apply
+        run: |
+          set -euo pipefail
+          f=.agent/triage.json
+          if ! jq -e '.decision and .type and .modules and .size and .summary' "$f" > /dev/null 2>&1; then
+            gh issue edit "$ISSUE" --repo "$REPO" --add-label needs-human
+            gh issue comment "$ISSUE" --repo "$REPO" --body "Triage agent produced no valid result. A human should look at the [run log]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
+          decision=$(jq -r .decision "$f")
+          type=$(jq -r .type "$f")
+          size=$(jq -r .size "$f")
+          labels="type:$type,size:$size"
+          for m in $(jq -r '.modules[]' "$f"); do labels="$labels,module:$m"; done
+          # Only labels that exist in .github/labels.txt; an invented module name must not create labels.
+          known=$(grep -vE '^[[:space:]]*(#|$)' .github/labels.txt | cut -d'|' -f1)
+          labels=$(tr ',' '\n' <<< "$labels" | grep -Fxf <(echo "$known") | paste -sd, -)
+
+          {
+            echo "<!-- agent-triage -->"
+            echo "### Triage"
+            echo
+            jq -r '.summary' "$f"
+            echo
+            echo "**Type:** \`$type\` · **Size:** \`$size\` · **Modules:** $(jq -r '.modules | map("`"+.+"`") | join(", ")' "$f")"
+            notes=$(jq -r '.notes // ""' "$f")
+            [ -n "$notes" ] && { echo; echo "**Notes for the architect:** $notes"; }
+            if [ "$(jq '.questions | length' "$f")" -gt 0 ]; then
+              echo; echo "**Questions** (reply in a comment; triage runs again):"
+              jq -r '.questions[] | "- " + .' "$f"
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+          gh issue comment "$ISSUE" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+          [ -n "$labels" ] && gh issue edit "$ISSUE" --repo "$REPO" --add-label "$labels"
+
+          case "$decision" in
+            ready)
+              gh issue edit "$ISSUE" --repo "$REPO" --remove-label agent:triage --remove-label needs-human --add-label agent:plan
+              echo "ready=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              gh issue edit "$ISSUE" --repo "$REPO" --add-label needs-human
+              echo "ready=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  plan:
+    name: Plan
+    needs: [ route, triage ]
+    # Runs after a "ready" triage in this run, or on its own when routed here.
+    if: >-
+      always() && needs.route.result == 'success' &&
+      (needs.route.outputs.plan == 'true' || needs.triage.outputs.ready == 'true')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ISSUE: ${{ github.event.issue.number }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Collect issue
+        run: mkdir -p .agent && bash .github/scripts/agent-issue-context.sh "$ISSUE" > .agent/issue.md
+
+      - name: Plan with Claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: >-
+            --model opus
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,WebSearch,WebFetch,Write(docs/adr/**),Edit(docs/adr/**),Write(.agent/plan.md),Write(.agent/plan-status)"
+            --disallowedTools "Bash"
+          prompt: |
+            Act as the architect agent defined in .claude/agents/architect.md; follow it exactly.
+            The issue (#${{ github.event.issue.number }}) with its comments, including the triage
+            result and any owner feedback or /replan request, is in .agent/issue.md.
+
+      - name: Check changed files
+        run: |
+          set -euo pipefail
+          bad=$(git status --porcelain --untracked-files=all | cut -c4- | grep -vE '^docs/adr/' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Architect changed files outside docs/adr/:"; echo "$bad"; exit 1
+          fi
+
+      - name: Publish plan
+        run: |
+          set -euo pipefail
+          if [ ! -s .agent/plan.md ]; then
+            gh issue edit "$ISSUE" --repo "$REPO" --add-label needs-human
+            gh issue comment "$ISSUE" --repo "$REPO" --body "Architect agent wrote no plan. See the [run log]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID)."
+            exit 0
+          fi
+          status=$(tr -d '[:space:]' < .agent/plan-status 2>/dev/null || echo ready)
+          branch="agent/issue-$ISSUE"
+
+          adr_note=""
+          if [ -n "$(git status --porcelain docs/adr)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$branch"
+            git add docs/adr
+            git commit -m "docs(adr): plan for #$ISSUE"
+            # The branch belongs to this workflow; a re-plan replaces it.
+            git push --force origin "HEAD:refs/heads/$branch"
+            adr_note="ADR committed to [\`$branch\`]($GITHUB_SERVER_URL/$REPO/tree/$branch)."
+          fi
+
+          {
+            echo "<!-- agent-plan -->"
+            cat .agent/plan.md
+            echo
+            echo "---"
+            [ -n "$adr_note" ] && echo "$adr_note"
+            if [ "$status" = "needs-info" ]; then
+              echo "The architect needs answers before the plan is final. Reply in a comment; planning runs again."
+            else
+              echo "Comment \`/approve\` to hand this plan to implementation, or \`/replan <what to change>\`."
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+          gh issue comment "$ISSUE" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+
+          if [ "$status" = "needs-info" ]; then
+            gh issue edit "$ISSUE" --repo "$REPO" --add-label needs-human,agent:plan --remove-label agent:planned
+          else
+            gh issue edit "$ISSUE" --repo "$REPO" --remove-label agent:plan --remove-label needs-human --add-label agent:planned
+          fi
+
+  approve:
+    name: Approve plan
+    needs: route
+    if: needs.route.outputs.approve == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark ready for implementation
+        env:
+          # PR_UPDATE_TOKEN, so the agent:ready label can start the implementation workflow;
+          # a label set with GITHUB_TOKEN triggers no workflows.
+          GH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh issue edit "$ISSUE" --repo "$REPO" --remove-label agent:planned --add-label agent:ready
+          gh issue comment "$ISSUE" --repo "$REPO" --body "Plan approved. Labeled \`agent:ready\` for implementation."

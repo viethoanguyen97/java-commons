@@ -21,4 +21,4 @@ static void elasticsearchProperties(DynamicPropertyRegistry registry) {
 
 Docker must be running. Indexing is near-real-time: assert on searches with Awaitility.
 
-`docker-compose.yml` and `README.md` here describe an old 7.x cluster for manual exploration; tests do not use them.
+`docker-compose.yml` starts one node plus Kibana (same image as the tests, security off) for running by hand; tests do not use it.

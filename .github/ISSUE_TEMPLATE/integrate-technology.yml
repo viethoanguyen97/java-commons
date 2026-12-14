@@ -1,0 +1,58 @@
+name: Integrate a technology
+description: Add a library, framework or infrastructure piece to the playground (agent-ready)
+title: "[Integrate] "
+labels: ["type:integration", "agent:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The triage agent reads this issue, then the architect agent writes an ADR and a plan.
+        Nothing is implemented until you comment `/approve` on the plan.
+  - type: input
+    id: technology
+    attributes:
+      label: Technology
+      description: Name and, if it matters, the version line.
+      placeholder: "e.g. Spring Modulith, Redis (Spring Data Redis), Resilience4j, OpenTelemetry"
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should the repo be able to show or do afterwards? One scenario is enough.
+      placeholder: "e.g. Cache Employee lookups in spring-testing; show cache hit/miss in a test."
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - New module
+        - common-libraries
+        - elasticsearch
+        - java-security
+        - spring-batch
+        - spring-data
+        - spring-graphql
+        - spring-kafka
+        - spring-testing
+        - Not sure (let the agent propose)
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checkable statements. Each becomes at least one test.
+      placeholder: |
+        - [ ] Second lookup of the same employee does not hit the repository
+        - [ ] Integration test runs against a real Redis (Testcontainers)
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints and non-goals
+      description: Optional. What must not change, what is out of scope.

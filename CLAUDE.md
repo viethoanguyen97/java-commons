@@ -55,9 +55,21 @@ Never point a test at a fixed `localhost` service; register container addresses 
 ### Agent harness (`.claude/`)
 - `settings.json` — shared permissions and hooks. Edits to workflows, hooks and settings ask first.
 - `hooks/guard-bash.sh` (PreToolUse) — blocks force-push, push to `master`, `--no-verify`, `reset --hard`.
+  It ignores quoted strings and heredoc bodies, so a PR body that mentions these flags is fine.
 - `hooks/verify-on-stop.sh` (Stop) — before a turn ends with Java/POM changes, runs `spotless:apply`
   plus unit tests and architecture rules for the changed modules; a failure sends you back to fix it.
   It skips integration tests. It blocks only once per turn: a failure you cannot fix must be reported, not hidden.
+- `agents/triage.md`, `agents/architect.md` — issue intake agents (used by CI and usable locally).
+- `skills/` — `verify` (definition of done), `integrate-tech`, `new-module`, `adr`. Use them when the task matches.
+
+### Agent workflow (GitHub issues are the source of truth; see `docs/adr/0001`)
+
+Issue state is its `agent:*` label: `agent:triage` → `agent:plan` → `agent:planned` → `agent:ready`
+→ `agent:in-progress` → `agent:review`; `needs-human` means an agent is waiting for the owner.
+`agent-intake.yml` runs triage and planning; the owner comments `/approve` or `/replan <feedback>`.
+When you work on an issue locally, read its latest `<!-- agent-plan -->` comment and the ADR on
+branch `agent/issue-<n>`, build on that branch, and follow the plan's Verification section.
+ADRs live in `docs/adr/`.
 
 ---
 
@@ -101,6 +113,7 @@ All managed by the Spring Boot BOM.
 - `ci.yml` — on push/PR to `master`: **Compile** (+ `spotless:check`) → **Unit Tests** and **Integration Tests**
   (Testcontainers on the runner's Docker) → **Code Quality** on `master` only (JaCoCo, SonarCloud, Codecov).
 - `claude.yml` — `@claude` mentions by the repo owner. `claude-code-review.yml` — review of every PR.
+- `agent-intake.yml` — issue triage and planning (see Agent workflow above). `sync-labels.yml` — syncs `.github/labels.txt`.
 - `sync-dependency-docs.yml` — keeps README badges and the versions in this file in step with the build.
 - `dependabot-auto-merge.yml`, `update-pr-branches.yml` — merge green bot PRs; merge `master` into open PRs.
 

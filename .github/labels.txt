@@ -1,0 +1,37 @@
+# Labels used by the agent workflow. Synced to GitHub by .github/workflows/sync-labels.yml
+# (create or update; labels not listed here are left alone).
+# Format: name|color (hex, no #)|description
+#
+# --- Agent state: one at a time. The intake workflow moves an issue along this line. ---
+agent:triage|fbca04|Waiting for the triage agent
+agent:plan|1d76db|Triaged; waiting for the architect agent to write the plan
+agent:planned|5319e7|Plan posted; waiting for the owner to comment /approve
+agent:ready|0e8a16|Plan approved; ready for implementation
+agent:in-progress|c2e0c6|An implementer agent is working on it
+agent:review|bfd4f2|Implementation PR open; waiting for review
+needs-human|d93f0b|An agent stopped and needs an answer or decision from a human
+agent-authored|ededed|Created or changed by an agent
+#
+# --- Type (set by the issue template) ---
+type:integration|0052cc|Integrate a new technology
+type:feature|a2eeef|New behaviour
+type:bug|d73a4a|Something is broken
+type:chore|cfd3d7|Refactoring, build, CI, docs, harness
+#
+# --- Size (set by triage) ---
+size:S|c5def5|About one file or one test; an hour of agent time
+size:M|7fb2e5|One module, a few classes and tests
+size:L|1f5aa6|New module, several modules, or new infrastructure; consider splitting
+#
+# --- Module (set by triage) ---
+module:new|f9d0c4|Needs a new Maven module
+module:common-libraries|e6e6e6|common-libraries
+module:elasticsearch|e6e6e6|elasticsearch
+module:java-security|e6e6e6|java-security
+module:spring-batch|e6e6e6|spring-batch
+module:spring-data|e6e6e6|spring-data
+module:spring-graphql|e6e6e6|spring-graphql
+module:spring-kafka|e6e6e6|spring-kafka
+module:spring-testing|e6e6e6|spring-testing
+module:architecture-tests|e6e6e6|architecture-tests
+module:build|e6e6e6|Root POM, CI workflows, agent harness

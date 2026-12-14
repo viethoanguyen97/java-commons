@@ -1,0 +1,25 @@
+name: Sync Labels
+
+# Keeps the repository's labels in step with .github/labels.txt (create or update only).
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - '.github/labels.txt'
+      - '.github/scripts/sync-labels.sh'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  sync:
+    name: Sync labels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create or update labels
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/sync-labels.sh "${{ github.repository }}"

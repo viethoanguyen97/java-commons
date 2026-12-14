@@ -1,0 +1,44 @@
+name: Bug
+description: Something behaves wrongly or a test fails (agent-ready)
+title: "[Bug] "
+labels: ["type:bug", "agent:triage"]
+body:
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happens
+      description: Error message, failing test, or wrong output. Paste the shortest decisive part.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Command, test name, or steps.
+      placeholder: "mvn test -pl spring-kafka -Dtest=GreetingKafkaIntegrationTest"
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - common-libraries
+        - elasticsearch
+        - java-security
+        - spring-batch
+        - spring-graphql
+        - spring-kafka
+        - spring-testing
+        - architecture-tests
+        - Build / CI
+        - Not sure
+    validations:
+      required: true
