@@ -55,6 +55,17 @@
             <artifactId>jackson-annotations</artifactId>
         </dependency>
 
+        <!-- Integration tests start their own Kafka broker in Docker (versions managed by Boot BOM) -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-kafka</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
 </project>

@@ -12,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Spotless ratchets against origin/master, so it needs history
+          fetch-depth: 0
 
       - name: Set up JDK 25 with Maven
         uses: actions/setup-java@v6
@@ -29,6 +32,9 @@ jobs:
 
       - name: Compile
         run: mvn clean install -DskipTests
+
+      - name: Check formatting of changed files
+        run: mvn spotless:check
 
   unit-tests:
     name: Unit Tests
@@ -56,23 +62,9 @@ jobs:
 
   integration-tests:
     name: Integration Tests
+    # Kafka and Elasticsearch run in Testcontainers, on the runner's Docker daemon.
     runs-on: ubuntu-latest
     needs: compile
-    services:
-      elasticsearch:
-        image: elasticsearch:9.0.1
-        env:
-          discovery.type: single-node
-          xpack.security.enabled: "false"
-          xpack.security.http.ssl.enabled: "false"
-          ES_JAVA_OPTS: "-Xms128m -Xmx128m"
-        ports:
-          - 9200:9200
-        options: >-
-          --health-cmd "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\"'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v7
 

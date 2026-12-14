@@ -10,3 +10,7 @@ target/
 .project
 .classpath
 *.log
+
+# Claude Code: personal settings and hook cache
+.claude/settings.local.json
+.claude/.verify-cache

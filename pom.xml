@@ -22,6 +22,10 @@
         <barcode4j.version>2.1</barcode4j.version>
         <apache.commonscodec.version>1.23.0</apache.commonscodec.version>
         <apache.collections4.version>4.6.0</apache.collections4.version>
+        <!-- Build tooling not managed by Spring Boot BOM -->
+        <archunit.version>1.5.1</archunit.version>
+        <spotless.version>3.12.0</spotless.version>
+        <palantir-java-format.version>2.103.0</palantir-java-format.version>
     </properties>
 
     <modules>
@@ -33,6 +37,8 @@
         <module>elasticsearch</module>
         <module>java-security</module>
         <module>spring-batch</module>
+        <!-- Keep last: depends on every module with production code -->
+        <module>architecture-tests</module>
     </modules>
 
     <dependencyManagement>
@@ -89,6 +95,13 @@
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-collections4</artifactId>
                 <version>${apache.collections4.version}</version>
+            </dependency>
+
+            <!-- Architecture rules as tests (architecture-tests module) -->
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit-junit5</artifactId>
+                <version>${archunit.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -149,6 +162,27 @@
                         <include>**/*IntegrationTest.java</include>
                         <include>**/*UnitTest.java</include>
                     </includes>
+                </configuration>
+            </plugin>
+            <!--
+                Formatting. Not bound to a phase: run "mvn spotless:apply" (the agent Stop hook does)
+                and "mvn spotless:check" (CI does). ratchetFrom limits both to files that differ from
+                origin/master, so untouched files are never mass-reformatted.
+            -->
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <version>${spotless.version}</version>
+                <configuration>
+                    <ratchetFrom>origin/master</ratchetFrom>
+                    <java>
+                        <palantirJavaFormat>
+                            <version>${palantir-java-format.version}</version>
+                        </palantirJavaFormat>
+                        <removeUnusedImports/>
+                        <trimTrailingWhitespace/>
+                        <endWithNewline/>
+                    </java>
                 </configuration>
             </plugin>
             <plugin>
