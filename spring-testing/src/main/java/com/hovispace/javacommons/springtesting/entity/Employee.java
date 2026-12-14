@@ -9,7 +9,12 @@ public class Employee {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private Long id;
+
     private String name;
+
+    protected Employee() {
+        // for JPA
+    }
 
     public Employee(String name) {
         this.name = name;

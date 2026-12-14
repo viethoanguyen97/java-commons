@@ -7,7 +7,9 @@ Shows:
 - web slice test with `@WebMvcTest`, `MockMvc` and `@MockitoBean` (`EmployeeControllerUnitTest`)
 - service test with `@SpringJUnitConfig` and `@MockitoBean` (`EmployeeServiceUnitTest`)
 - JPA tests on H2 with `@DataJpaTest` / `TestEntityManager` (`EmployeeRepositoryIntegrationTest`, `EmployeeServiceIntegrationTest`)
-- `EmployeeControllerIntegrationTest` is an empty placeholder: a full `@SpringBootTest` + `MockMvc` example is still to do.
+- full-context test with `@SpringBootTest` + `@AutoConfigureMockMvc` and no mocks, controller → service → repository → H2 (`EmployeeControllerIntegrationTest`); isolated with `deleteAllInBatch()` in `@BeforeEach`, not `@Transactional`, so the request runs outside the test transaction like a real one
+
+Pitfall: JPA entities need a protected no-arg constructor; slice tests that read back from the same persistence context will not show it if one is missing.
 
 When adding a testing pattern, add it here as an example, named `*UnitTest` or `*IntegrationTest`.
 See the root `CLAUDE.md` for where the Spring Boot 4 test annotations live now.
