@@ -9,16 +9,23 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.introspect.JacksonAnnotationIntrospector;
 import com.hovispace.javacommons.elasticsearch.store.ElasticsearchPersonStore;
 import com.hovispace.javacommons.elasticsearch.store.PersonStore;
+import java.net.URISyntaxException;
 import org.apache.hc.core5.http.HttpHost;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class ElasticConfig {
 
+    /**
+     * The node URL comes from the {@code elasticsearch.url} property, so integration tests can point
+     * the client at a Testcontainers node. Without the property it is a local node on port 9200.
+     */
     @Bean
-    public Rest5Client rest5Client() {
-        return Rest5Client.builder(new HttpHost("localhost", 9200)).build();
+    public Rest5Client rest5Client(@Value("${elasticsearch.url:http://localhost:9200}") String elasticsearchUrl)
+            throws URISyntaxException {
+        return Rest5Client.builder(HttpHost.create(elasticsearchUrl)).build();
     }
 
     @Bean
