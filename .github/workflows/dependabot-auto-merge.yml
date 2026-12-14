@@ -71,6 +71,16 @@ jobs:
               echo "$bad"
               exit 0
             fi
+          else
+            # An agent fix (agent-ci-fix.yml / upgrade-migrator) commits as github-actions[bot].
+            # Code written by an agent is never merged without a human review.
+            agent_commits=$(gh pr view "$number" --repo "$REPO" --json commits \
+              --jq '[.commits[].authors[].email | select(test("github-actions\\[bot\\]"))] | length')
+            if [ "$agent_commits" -gt 0 ]; then
+              echo "PR #$number has $agent_commits agent-authored commit(s); leaving it for human review."
+              gh pr edit "$number" --repo "$REPO" --add-label needs-human || true
+              exit 0
+            fi
           fi
 
           gh pr review "$number" --repo "$REPO" --approve \

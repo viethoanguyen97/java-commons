@@ -1,0 +1,149 @@
+name: Agent Implement
+
+# Phase 2 of the agent workflow (docs/adr/0002). An issue labeled agent:ready (the owner's
+# /approve in agent-intake.yml sets it) is implemented by the implementer agent on branch
+# agent/issue-<n>, following the approved plan, and a PR is opened:
+#
+#   agent:ready -> agent:in-progress -> PR opened, agent:review      (status done)
+#                                    -> needs-human, work pushed     (status blocked / failure)
+#
+# Safety: owner-only trigger; the checkout keeps no credentials, so the agent step holds no
+# token that can push; changes to .github/ or .claude/ are refused; a script commits and pushes.
+on:
+  issues:
+    types: [ labeled ]
+
+concurrency:
+  group: agent-implement-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+permissions:
+  # read: GITHUB_TOKEN reaches the Claude step (claude-code-action), so it must not be able to push.
+  # Pushes use PR_UPDATE_TOKEN, which only the commit step sees.
+  contents: read
+  issues: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  implement:
+    name: Implement
+    if: >-
+      github.event.label.name == 'agent:ready' &&
+      github.event.issue.pull_request == null &&
+      github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ISSUE: ${{ github.event.issue.number }}
+      REPO: ${{ github.repository }}
+      BRANCH: agent/issue-${{ github.event.issue.number }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Mark in progress
+        run: |
+          gh issue edit "$ISSUE" --repo "$REPO" --remove-label agent:ready --add-label agent:in-progress
+          gh issue comment "$ISSUE" --repo "$REPO" --body "Implementation started on \`$BRANCH\`. [Run log]($RUN_URL)"
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            # The architect may have committed an ADR here; bring it up to date with master.
+            git fetch -q origin "$BRANCH"
+            git switch -q -c "$BRANCH" "origin/$BRANCH"
+            git merge -q --no-edit origin/master
+          else
+            git switch -q -c "$BRANCH"
+          fi
+          git log --oneline -3
+
+      - name: Set up JDK 25 with Maven
+        uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          maven-version: '3.9.9'
+          cache: maven
+
+      - name: Collect issue and plan
+        run: mkdir -p .agent && bash .github/scripts/agent-issue-context.sh "$ISSUE" > .agent/issue.md
+
+      - name: Implement with Claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: >-
+            --model sonnet
+            --max-turns 120
+            --allowedTools "Read,Glob,Grep,Edit,Write,Bash(mvn:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(ls:*)"
+            --disallowedTools "WebFetch,WebSearch"
+          prompt: |
+            Act as the implementer agent defined in .claude/agents/implementer.md; follow it exactly.
+            Issue #${{ github.event.issue.number }}, its approved plan and comments are in .agent/issue.md.
+            You are on branch agent/issue-${{ github.event.issue.number }}.
+
+      - name: Commit and push
+        id: push
+        env:
+          PUSH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN }}
+        run: bash .github/scripts/agent-commit-push.sh "$BRANCH" .agent/commit-message.txt
+
+      - name: Open PR or report
+        env:
+          # PR_UPDATE_TOKEN, so CI and the review workflow run on the new PR.
+          GH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+          PUSHED: ${{ steps.push.outputs.pushed }}
+        run: |
+          set -euo pipefail
+          status=$(tr -d '[:space:]' < .agent/status 2>/dev/null || echo blocked)
+
+          if [ "$PUSHED" != "true" ]; then
+            gh issue edit "$ISSUE" --repo "$REPO" --remove-label agent:in-progress --add-label needs-human
+            {
+              echo "The implementer made no changes (status: \`$status\`). [Run log]($RUN_URL)"
+              [ -s .agent/blocked.md ] && { echo; cat .agent/blocked.md; }
+            } > "$RUNNER_TEMP/comment.md"
+            gh issue comment "$ISSUE" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+            exit 0
+          fi
+
+          if [ "$status" = "done" ]; then
+            {
+              if [ -s .agent/pr-body.md ]; then cat .agent/pr-body.md; else echo "Closes #$ISSUE"; fi
+              echo
+              echo "---"
+              echo "Implemented by the [agent-implement]($RUN_URL) workflow from the approved plan in #$ISSUE."
+            } > "$RUNNER_TEMP/pr-body.md"
+            title=$(head -1 .agent/commit-message.txt 2>/dev/null || echo "Implement #$ISSUE")
+            pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json url --jq '.[0].url')
+            if [ -z "$pr" ]; then
+              pr=$(gh pr create --repo "$REPO" --base master --head "$BRANCH" \
+                --title "$title" --body-file "$RUNNER_TEMP/pr-body.md" --label agent-authored)
+            fi
+            gh issue edit "$ISSUE" --repo "$REPO" --remove-label agent:in-progress --add-label agent:review
+            gh issue comment "$ISSUE" --repo "$REPO" --body "Implemented: $pr"
+          else
+            gh issue edit "$ISSUE" --repo "$REPO" --remove-label agent:in-progress --add-label needs-human
+            {
+              echo "The implementer is blocked. Partial work is on [\`$BRANCH\`]($GITHUB_SERVER_URL/$REPO/tree/$BRANCH). [Run log]($RUN_URL)"
+              echo
+              if [ -s .agent/blocked.md ]; then cat .agent/blocked.md; else echo "_No blocked.md written._"; fi
+            } > "$RUNNER_TEMP/comment.md"
+            gh issue comment "$ISSUE" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+          fi
+
+      - name: Report failure
+        if: failure()
+        run: |
+          gh issue edit "$ISSUE" --repo "$REPO" --remove-label agent:in-progress --add-label needs-human || true
+          gh issue comment "$ISSUE" --repo "$REPO" --body "The implement workflow failed. [Run log]($RUN_URL)"
