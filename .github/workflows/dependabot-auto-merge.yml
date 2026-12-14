@@ -1,7 +1,9 @@
 name: Dependabot Auto-Merge
 
-# Runs after the CI workflow finishes. Approves and merges the Dependabot PR only
-# when every CI job passed for the PR's current head commit.
+# Runs after the CI workflow finishes. Approves and merges, only when every CI job
+# passed for the PR's current head commit:
+#   - Dependabot PRs (dependabot/* branches, authored by Dependabot)
+#   - the docs sync PR (chore/sync-dependency-docs), only if it touches doc files alone
 # This workflow never checks out or runs PR code, so the write token is safe here.
 on:
   workflow_run:
@@ -14,30 +16,42 @@ permissions:
 
 jobs:
   approve-and-merge:
-    name: Approve and merge Dependabot PR
+    name: Approve and merge bot PR
     runs-on: ubuntu-latest
     # Filter on the branch, not the actor: the actor is whoever triggered the CI run
-    # (e.g. a person who clicked "Update branch"). The step below checks the PR author.
+    # (e.g. a person who clicked "Update branch"). The step below checks the PR itself.
     if: >
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
-      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+      (startsWith(github.event.workflow_run.head_branch, 'dependabot/') ||
+       github.event.workflow_run.head_branch == 'chore/sync-dependency-docs')
     steps:
       - name: Approve and merge PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Merging with PR_UPDATE_TOKEN makes the push to master start CI and the docs
+          # sync; a merge made with GITHUB_TOKEN starts no other workflows.
+          MERGE_TOKEN: ${{ secrets.PR_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
 
-          pr=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --state open \
+          if [ "$HEAD_BRANCH" = "chore/sync-dependency-docs" ]; then
+            kind="docs sync"
+            author_filter='true'
+          else
+            kind="Dependabot"
+            author_filter='.author.login == "app/dependabot" or .author.login == "dependabot[bot]"'
+          fi
+
+          pr=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --base master --state open \
             --json number,author,headRefOid \
-            --jq '.[] | select(.author.login == "app/dependabot" or .author.login == "dependabot[bot]") | "\(.number) \(.headRefOid)"')
+            --jq ".[] | select($author_filter) | \"\(.number) \(.headRefOid)\"")
 
           if [ -z "$pr" ]; then
-            echo "No open Dependabot PR for branch $HEAD_BRANCH; skipping."
+            echo "No open $kind PR for branch $HEAD_BRANCH; skipping."
             exit 0
           fi
 
@@ -49,9 +63,19 @@ jobs:
             exit 0
           fi
 
+          if [ "$kind" = "docs sync" ]; then
+            allowed='^(README\.md|CLAUDE\.md|AGENTS\.md|\.github/dependency-versions\.properties)$'
+            bad=$(gh pr view "$number" --repo "$REPO" --json files --jq '.files[].path' | grep -vE "$allowed" || true)
+            if [ -n "$bad" ]; then
+              echo "PR #$number changes files outside the docs; not merging:"
+              echo "$bad"
+              exit 0
+            fi
+          fi
+
           gh pr review "$number" --repo "$REPO" --approve \
-            --body "All CI checks passed. Auto-approved Dependabot update."
+            --body "All CI checks passed. Auto-approved $kind update."
 
           # --match-head-commit refuses the merge if the PR moved after CI ran.
-          gh pr merge "$number" --repo "$REPO" --merge --delete-branch \
+          GH_TOKEN="$MERGE_TOKEN" gh pr merge "$number" --repo "$REPO" --merge --delete-branch \
             --match-head-commit "$HEAD_SHA"
