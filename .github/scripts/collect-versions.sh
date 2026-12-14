@@ -12,7 +12,9 @@ trap 'rm -f "$deps_file"' EXIT
 
 # A relative outputFile is resolved per module, so each module writes its own
 # target/dependency-list.txt; appendOutput into one shared file keeps only the last module.
-mvn -B -q dependency:list -DoutputFile=target/dependency-list.txt >&2
+# architecture-tests is left out: it depends on the sibling modules' jars, which this run does not
+# build, and its own test dependencies are not documented anyway.
+mvn -B -q dependency:list -pl '!architecture-tests' -DoutputFile=target/dependency-list.txt >&2
 cat ./*/target/dependency-list.txt > "$deps_file"
 
 # Value of a property defined in the root pom.xml.

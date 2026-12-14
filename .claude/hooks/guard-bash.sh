@@ -5,8 +5,18 @@
 set -uo pipefail
 
 input=$(cat)
-# The command as it appears in the JSON (escaped, which is fine for these patterns).
-cmd=$(printf '%s' "$input" | sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\(.*\)".*/\1/p' | head -1)
+# The command string from the JSON (still JSON-escaped: newlines are \n, quotes are \").
+# Then drop what the shell does not execute as git arguments, so text that only mentions a
+# blocked flag (a PR body, a commit message, a heredoc) does not trip the guard:
+#   heredoc bodies, '...' strings and "..." strings.
+# A flag hidden in quotes ("--force") gets past this. The guard is a guard rail, not a sandbox.
+cmd=$(printf '%s' "$input" | perl -0777 -ne '
+  next unless /"command"\s*:\s*"((?:\\.|[^"\\])*)"/;
+  my $s = $1;
+  $s =~ s/(<<-?\s*(?:\\?["\x27])?(\w+)(?:\\?["\x27])?).*?\\n\2(?=\\n|$)/$1/gs;
+  $s =~ s/\x27[^\x27]*\x27//g;
+  $s =~ s/\\"(?:\\\\|\\[^"]|[^\\])*?\\"//g;
+  print $s;')
 
 block() {
   echo "Blocked by .claude/hooks/guard-bash.sh: $1" >&2

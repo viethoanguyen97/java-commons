@@ -1,0 +1,19 @@
+name: Chore
+description: Refactoring, build, CI, docs or agent-harness work (agent-ready)
+title: "[Chore] "
+labels: ["type:chore", "agent:triage"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What and why
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How to tell it is finished.
+      placeholder: "- [ ] ..."
+    validations:
+      required: true

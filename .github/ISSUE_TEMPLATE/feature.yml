@@ -1,0 +1,40 @@
+name: Feature
+description: New behaviour in an existing module (agent-ready)
+title: "[Feature] "
+labels: ["type:feature", "agent:triage"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should work afterwards, and for whom?
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - common-libraries
+        - elasticsearch
+        - java-security
+        - spring-batch
+        - spring-data
+        - spring-graphql
+        - spring-kafka
+        - spring-testing
+        - Several / not sure
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checkable statements. Each becomes at least one test.
+      placeholder: "- [ ] ..."
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints and non-goals
