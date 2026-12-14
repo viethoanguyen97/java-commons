@@ -38,6 +38,32 @@ else
   modules=$(printf '%s\n' "$relevant" | cut -d/ -f1 | sort -u | while read -r m; do [ -f "$m/pom.xml" ] && echo "$m"; done | paste -sd, -)
 fi
 
+# The build targets <java.compiler.release> from the root pom. Use JAVA_HOME if it is new enough,
+# else look for a matching JDK in the usual places. A wrong JDK is an environment problem, not a
+# code problem: warn and let Claude stop instead of sending it to "fix" tests that are fine.
+required=$(sed -n 's:.*<java.compiler.release>\([0-9]*\)</java.compiler.release>.*:\1:p' pom.xml | head -1)
+java_major() { "$1/bin/java" -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/'; }
+if [ -n "$required" ]; then
+  current=0
+  if [ -n "${JAVA_HOME:-}" ]; then
+    jh=$(cygpath -u "$JAVA_HOME" 2>/dev/null || echo "$JAVA_HOME")
+    current=$(java_major "$jh" 2>/dev/null || echo 0)
+  fi
+  if ! [ "${current:-0}" -ge "$required" ] 2>/dev/null; then
+    found=""
+    for d in "$HOME"/.jdks/* /usr/lib/jvm/* /Library/Java/JavaVirtualMachines/*/Contents/Home \
+             "/c/Program Files/Java"/* "/c/Program Files/Eclipse Adoptium"/* "/c/Program Files/Microsoft"/jdk-*; do
+      [ -e "$d/bin/java" ] || [ -e "$d/bin/java.exe" ] || continue
+      if [ "$(java_major "$d" 2>/dev/null)" -ge "$required" ] 2>/dev/null; then found="$d"; break; fi
+    done
+    if [ -z "$found" ]; then
+      echo "verify-on-stop: skipped, no JDK $required+ found (JAVA_HOME=${JAVA_HOME:-unset}). Set JAVA_HOME in .claude/settings.local.json." >&2
+      exit 0
+    fi
+    export JAVA_HOME="$found"
+  fi
+fi
+
 pl_args=()
 if [ -n "$modules" ]; then
   pl_args=(-pl "$modules,architecture-tests" -am)
@@ -54,7 +80,7 @@ if ! mvn -q -B test "${pl_args[@]}" '-Dtest=**/*UnitTest' -Dsurefire.failIfNoSpe
     echo "verify-on-stop: unit tests or architecture rules fail for modules: ${modules:-all}"
     echo "Fix them before finishing. Failing tests and errors:"
     grep -E 'Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAILURE|ERROR)|^\[ERROR\]|Architecture Violation|was violated|does not|expected' "$log" \
-      | grep -vE '^\[ERROR\] *$| INFO |Help 1|-[eX] switch|following articles|resume the build|mvn <args>|dump files|surefire-reports for' \
+      | grep -vE '^\[ERROR\] *$|^\[ERROR\][[:space:]]+at | INFO |Help 1|-[eX] switch|following articles|resume the build|mvn <args>|dump files|surefire-reports for' \
       | head -60
   } >&2
   rm -f "$log"; exit 2
