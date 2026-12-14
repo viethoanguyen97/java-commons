@@ -50,7 +50,7 @@ jobs:
           set -euo pipefail
           has() { jq -e --arg l "$1" 'index($l) != null' <<< "$LABELS" > /dev/null; }
           triage=false; plan=false; approve=false
-          first_line=$(printf '%s\n' "$COMMENT" | head -1 | tr -d '\r' | sed 's/[[:space:]]*$//')
+          first_line=$(printf '%s\n' "$COMMENT" | sed '/^[[:space:]]*$/d' | head -1 | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 
           if [ "$EVENT" = "issues" ]; then
             [ "$LABEL" = "agent:triage" ] && triage=true
