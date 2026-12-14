@@ -1,0 +1,168 @@
+name: Agent CI Fix
+
+# When CI fails on a PR from an agent/* or dependabot/* branch, an agent tries to fix it:
+#   agent/*      -> ci-doctor        (.claude/agents/ci-doctor.md, Sonnet)
+#   dependabot/* -> upgrade-migrator (.claude/agents/upgrade-migrator.md, Opus)
+# Each attempt leaves a PR comment marked <!-- agent-ci-fix -->. After 3 attempts the PR gets
+# needs-human and the loop stops. A pushed fix starts CI again (PR_UPDATE_TOKEN), which may
+# start the next attempt.
+#
+# Infra failures (Maven Central 429, network) are rerun without code changes; they count as attempts.
+# Only branches of this repository: workflow_run has secrets, so fork code must never run here.
+on:
+  workflow_run:
+    workflows: [ CI ]
+    types: [ completed ]
+
+concurrency:
+  group: agent-ci-fix-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+permissions:
+  # GITHUB_TOKEN reaches the Claude step, so it must not be able to push. Pushes use PR_UPDATE_TOKEN.
+  contents: read
+  actions: write        # rerun failed jobs on infra failures
+  issues: write
+  pull-requests: write
+  id-token: write
+
+env:
+  MAX_ATTEMPTS: 3
+
+jobs:
+  fix:
+    name: Fix CI
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (startsWith(github.event.workflow_run.head_branch, 'agent/') ||
+       startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      FAILED_RUN: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Find PR and count attempts
+        id: pr
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,headRefOid \
+            --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number" | head -1)
+          if [ -z "$pr" ]; then
+            echo "No open PR whose head is $HEAD_SHA (PR closed or newer commits pushed); nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
+          comments=$(gh pr view "$pr" --repo "$REPO" --json comments --jq '.comments[].body')
+          attempts=$(grep -c '<!-- agent-ci-fix -->' <<< "$comments" || true)
+          echo "PR #$pr, earlier attempts: $attempts"
+          if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
+            if ! grep -q '<!-- agent-ci-fix-limit -->' <<< "$comments"; then
+              gh pr edit "$pr" --repo "$REPO" --add-label needs-human
+              gh pr comment "$pr" --repo "$REPO" --body "<!-- agent-ci-fix-limit -->
+          CI is still red after $attempts agent fix attempts. Stopping; a human needs to look."
+            fi
+            echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+
+          case "$BRANCH" in
+            dependabot/*) agent=upgrade-migrator; model=opus ;;
+            *)            agent=ci-doctor;        model=sonnet ;;
+          esac
+          {
+            echo "skip=false"; echo "number=$pr"; echo "attempt=$((attempts + 1))"
+            echo "agent=$agent"; echo "model=$model"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.pr.outputs.skip == 'false'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up JDK 25 with Maven
+        if: steps.pr.outputs.skip == 'false'
+        uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          maven-version: '3.9.9'
+          cache: maven
+
+      - name: Collect failure log and PR
+        if: steps.pr.outputs.skip == 'false'
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          mkdir -p .agent
+          # Failing steps only, last 3000 lines: enough for the first error, small enough to read.
+          gh run view "$FAILED_RUN" --repo "$REPO" --log-failed | tail -n 3000 > .agent/ci-failure.log || true
+          gh pr view "$PR" --repo "$REPO" --json title,body,comments --jq '
+            "# PR #'"$PR"': \(.title)\n\n## Body\n\n\(.body)\n\n## Comments\n\n"
+            + ([.comments[] | "### \(.author.login)\n\n\(.body)\n"] | join("\n"))' > .agent/pr.md
+          wc -l .agent/ci-failure.log
+
+      - name: Fix with Claude
+        if: steps.pr.outputs.skip == 'false'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Dependabot runs: workflow_run then acts for Dependabot; add the bot so the action runs.
+          allowed_bots: 'dependabot[bot]'
+          claude_args: >-
+            --model ${{ steps.pr.outputs.model }}
+            --max-turns 80
+            --allowedTools "Read,Glob,Grep,Edit,Write,Bash(mvn:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(ls:*),WebFetch,WebSearch"
+          prompt: |
+            Act as the ${{ steps.pr.outputs.agent }} agent defined in
+            .claude/agents/${{ steps.pr.outputs.agent }}.md; follow it exactly.
+            CI failed on branch ${{ github.event.workflow_run.head_branch }} (PR #${{ steps.pr.outputs.number }}).
+            The failing log is .agent/ci-failure.log; the PR and earlier attempts are in .agent/pr.md.
+            This is attempt ${{ steps.pr.outputs.attempt }} of ${{ env.MAX_ATTEMPTS }}.
+
+      - name: Commit and push
+        id: push
+        if: steps.pr.outputs.skip == 'false'
+        env:
+          PUSH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN }}
+        run: |
+          status=$(tr -d '[:space:]' < .agent/status 2>/dev/null || echo blocked)
+          if [ "$status" = "fixed" ]; then
+            bash .github/scripts/agent-commit-push.sh "$BRANCH" .agent/commit-message.txt
+          else
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Report
+        if: steps.pr.outputs.skip == 'false' && !cancelled()
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+          ATTEMPT: ${{ steps.pr.outputs.attempt }}
+          AGENT: ${{ steps.pr.outputs.agent }}
+          PUSHED: ${{ steps.push.outputs.pushed }}
+        run: |
+          set -uo pipefail
+          status=$(tr -d '[:space:]' < .agent/status 2>/dev/null || echo blocked)
+          [ "$status" = "fixed" ] && [ "$PUSHED" != "true" ] && status=blocked
+          {
+            echo "<!-- agent-ci-fix -->"
+            echo "**CI fix attempt $ATTEMPT/$MAX_ATTEMPTS** by \`$AGENT\`: \`$status\` · [run]($RUN_URL) · [failed CI run]($GITHUB_SERVER_URL/$REPO/actions/runs/$FAILED_RUN)"
+            echo
+            if [ -s .agent/report.md ]; then cat .agent/report.md; else echo "_No report written._"; fi
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+
+          case "$status" in
+            fixed) ;;  # the push starts CI again
+            infra) gh run rerun "$FAILED_RUN" --repo "$REPO" --failed ;;
+            *)     gh pr edit "$PR" --repo "$REPO" --add-label needs-human ;;
+          esac
