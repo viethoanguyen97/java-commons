@@ -155,7 +155,7 @@ jobs:
         run: >-
           mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
           -Dsonar.organization=viethoanguyen97
-          -Dsonar.projectKey=viethoanguyen97_java-commons
+          -Dsonar.projectKey=viethoanguyen97_agentic-spring-playground
 
       - name: Upload coverage to Codecov
         # Also when SonarCloud fails, but only if the build produced reports.
