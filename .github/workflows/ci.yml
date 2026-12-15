@@ -143,6 +143,7 @@ jobs:
           restore-keys: ${{ runner.os }}-sonar
 
       - name: Build with JaCoCo coverage
+        id: build
         run: mvn clean org.jacoco:jacoco-maven-plugin:prepare-agent package org.jacoco:jacoco-maven-plugin:report
 
       - name: SonarCloud analysis
@@ -151,7 +152,16 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         # Fully qualified: resolving the "sonar" prefix needs plugin-group metadata from Central,
         # which fails when Central rate-limits the runner.
-        run: mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -Dsonar.projectKey=viethoanguyen97_java-commons
+        run: >-
+          mvn org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          -Dsonar.organization=viethoanguyen97
+          -Dsonar.projectKey=viethoanguyen97_java-commons
 
       - name: Upload coverage to Codecov
+        # Also when SonarCloud fails, but only if the build produced reports.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: '**/target/site/jacoco/jacoco.xml'
+          fail_ci_if_error: false

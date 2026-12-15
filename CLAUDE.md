@@ -137,7 +137,7 @@ All managed by the Spring Boot BOM.
 - `sync-dependency-docs.yml` — keeps README badges and the versions in this file in step with the build.
 - `dependabot-auto-merge.yml`, `update-pr-branches.yml` — merge green bot PRs; merge `master` into open PRs.
 
-Secrets: `SONAR_TOKEN` (SonarCloud project `viethoanguyen97_java-commons`), `CLAUDE_CODE_OAUTH_TOKEN`, `PR_UPDATE_TOKEN` (optional).
+Secrets: `SONAR_TOKEN` (SonarCloud organization `viethoanguyen97`, project `viethoanguyen97_java-commons`), `CODECOV_TOKEN` (Codecov upload), `CLAUDE_CODE_OAUTH_TOKEN`, `PR_UPDATE_TOKEN` (optional).
 
 ## Adding a module
 
