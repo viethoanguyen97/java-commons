@@ -85,11 +85,12 @@ flowchart LR
     conventions --> render[render-review.mjs<br/>validates and merges]
     security --> render
     tests --> render
-    render --> comment([One PR comment,<br/>updated on each push])
+    render --> comment([New PR comment,<br/>the previous one is hidden])
     render -- "a reviewer gave no result" --> fail([claude-review fails])
 ```
 
-Findings are advice and never block a merge. A `blocker` finding still deserves an answer before you
+Findings are advice and never block a merge, and the reviewers never approve a PR. Check a finding
+before you act on it: reviewers can be wrong. A `blocker` finding still deserves an answer before you
 merge. `claude-review` is red only when a reviewer did not finish, so a missing review cannot look
 like a clean one.
 

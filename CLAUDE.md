@@ -75,7 +75,7 @@ Issue state is its `agent:*` label: `agent:triage` → `agent:plan` → `agent:p
 - `agent-intake.yml` runs triage and planning; the owner comments `/approve` or `/replan <feedback>`.
 - `agent-implement.yml` implements `agent:ready` issues on `agent/issue-<n>` and opens a PR (`agent-authored`).
 - `agent-ci-fix.yml` fixes red CI on `agent/*` and `dependabot/*` PRs, at most 3 attempts, then `needs-human`.
-- `agent-review.yml` runs the three reviewers on every PR with code changes and keeps one comment up to date.
+- `agent-review.yml` runs the three reviewers on every PR with code changes and posts one comment per review.
   Findings are advisory; a reviewer without a result fails the required check `claude-review` (rerun the job).
 - `agent-issue-closed.yml` removes the state labels when an issue closes.
 - Agents never merge, and never change `.github/` or `.claude/` in CI (the push script refuses it).

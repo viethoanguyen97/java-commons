@@ -59,12 +59,16 @@ Write `.agent/review.json`, and nothing else, in exactly this shape:
 
 - `severity`: `blocker` (must not merge: broken, unsafe, or data loss), `major` (a real defect to
   fix in this PR), `minor` (worth fixing, does not matter for merging).
-- `line`: a line number in the new version of the file, or `null` when no single line fits.
+- `line`: the line in the file itself, not in `.agent/pr.diff`; open the file to get it. `null` when
+  no single line fits or you cannot open the PR's version of the file.
 - No findings is a good result: write `"findings": []`. Do not invent any to look useful.
 
 ## Rules
 
 - Report only what this PR adds or makes worse, and only what you verified in the code.
+- Do not report a guess about how an outside tool, GitHub Action or service behaves. If a finding
+  depends on that and nothing in the repository shows it, leave it out. "May", "probably" or "if it
+  does not" in your `detail` means it is not verified.
 - At most 8 findings, most severe first. No praise, no formatting nits (Spotless owns those).
 - Stay in your area; the other two reviewers cover theirs.
 - Put code, annotations and paths in backticks.

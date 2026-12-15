@@ -1,7 +1,8 @@
 name: Agent Review
 
 # Phase 3 of the agent workflow (docs/adr/0003). Three reviewers read every PR in parallel and
-# their findings are merged into one comment, which is updated on each push:
+# their findings are merged into one comment. Each review is a new comment, so it notifies and
+# stands below the commits it covers; the previous one is hidden as outdated:
 #
 #   scope   -> skips docs-only PRs, and pushes that leave the PR's own diff unchanged
 #              (update-pr-branches.yml merges master into every open PR)
@@ -60,9 +61,11 @@ jobs:
           range="origin/$BASE_REF...HEAD"
           # patch-id ignores line numbers, so merging master in does not change it.
           patch_id=$(git diff "$range" | git patch-id --stable | cut -d' ' -f1)
+          # Of the latest review only; "none" if it was incomplete.
           reviewed=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '
             .[] | select(.user.login == "github-actions[bot]")
-                | select(.body | startswith("<!-- agent-pr-review -->")) | .body')
+                | select(.body | startswith("<!-- agent-pr-review -->"))
+                | (.body | capture("<!-- patch-id:(?<id>[0-9a-f]+) -->").id) // "none"' | tail -1)
 
           # Markdown and images are docs, except the files that steer agents.
           code=$(git diff --name-only "$range" | awk '
@@ -72,7 +75,7 @@ jobs:
           review=true
           if [ -z "$code" ]; then
             review=false; echo "Docs only; no review."
-          elif [ -n "$patch_id" ] && grep -qF "<!-- patch-id:$patch_id -->" <<< "$reviewed"; then
+          elif [ -n "$patch_id" ] && [ "$reviewed" = "$patch_id" ]; then
             review=false; echo "This diff was already reviewed."
           fi
           { echo "review=$review"; echo "patch_id=$patch_id"; } >> "$GITHUB_OUTPUT"
@@ -132,8 +135,8 @@ jobs:
           prompt: |
             Act as the reviewer defined in .agent/reviewer.md; follow it exactly.
             The pull request is in .agent/pr.md and its diff in .agent/pr.diff.
-            If the PR changes .claude/ or a CLAUDE.md, the checkout shows the base branch's version
-            of those files; the PR's version is in the diff and under .claude-pr/.
+            claude-code-action replaced .claude/ and the root CLAUDE.md with the base branch's version
+            before you started; the PR's version is in the diff and under .claude-pr/.
             Write your result to .agent/review.json.
 
       - name: Keep result
@@ -181,19 +184,22 @@ jobs:
           node "$RUNNER_TEMP/render.mjs" "$RUNNER_TEMP/reviews" conventions security tests > "$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Create or update the PR comment
+      - name: Post the review, hide earlier ones
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '
+          earlier=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '
             .[] | select(.user.login == "github-actions[bot]")
-                | select(.body | startswith("<!-- agent-pr-review -->")) | .id' | head -1)
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" --jq .html_url
-          else
-            gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
-          fi
+                | select(.body | startswith("<!-- agent-pr-review -->")) | .node_id')
+          gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+          for id in $earlier; do
+            # Cosmetic: the new review is posted, so a failure here must not fail the check.
+            gh api graphql -f id="$id" -f query='
+              mutation($id: ID!) {
+                minimizeComment(input: { subjectId: $id, classifier: OUTDATED }) { minimizedComment { isMinimized } }
+              }' --silent || echo "::warning::Could not hide the earlier review $id"
+          done
 
       - name: Fail if a reviewer gave no result
         if: steps.render.outputs.failed != ''

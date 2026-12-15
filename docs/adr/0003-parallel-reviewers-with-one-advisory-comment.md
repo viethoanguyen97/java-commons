@@ -15,7 +15,8 @@ posted anything: on PR #73 it finished after 2 turns and 6 seconds with no outpu
 - **`agent-review.yml`** replaces it. Three read-only agents (Sonnet) review in parallel, each with
   one area: `review-conventions` (correctness, conventions, docs in step), `review-security`,
   `review-tests`. Each writes `.agent/review.json`; `render-review.mjs` validates the three results
-  and merges them into **one PR comment, updated on each push**.
+  and merges them into **one PR comment**. Each review is a new comment and the previous one is
+  hidden as outdated: an edited comment sends no notification and stays above the newer commits.
 - **Advisory**: findings never fail the check; the owner decides. A reviewer that gives **no valid
   result does fail it**, so a missing review cannot look like a clean one.
 - The last job keeps the name **`claude-review`**, a required check in the `master` ruleset.
@@ -25,7 +26,8 @@ posted anything: on PR #73 it finished after 2 turns and 6 seconds with no outpu
   pushes would otherwise pay for three reviews.
 - **Bounds**: the jobs that run Claude cannot write to the PR. Reviewer instructions and the render
   script come from the base branch, so a PR cannot rewrite its own reviewer. The script defuses
-  @mentions and HTML comments, which other workflows use as markers.
+  @mentions, links, images and HTML (other workflows use HTML comments as markers), and drops line
+  numbers that the file does not have.
 - **`agent-issue-closed.yml`** removes `agent:*` and `needs-human` from an issue when it closes.
 
 ## Alternatives considered
@@ -33,6 +35,8 @@ posted anything: on PR #73 it finished after 2 turns and 6 seconds with no outpu
 - Giving the old workflow `pull-requests: write`: the smallest change, but the 2-turn run shows the
   permission was not the only problem, and a failed review would still look green.
 - One reviewer for everything: cheaper, but a long checklist gets a shallow pass on each item.
+- Letting a reviewer approve the PR: in the first full run (#74) most findings were wrong, so an
+  approval would say little. The owner decides.
 - Letting `blocker` findings fail the required check: a false positive would then block a merge.
   Reconsider once the metrics show how often blockers are right.
 
