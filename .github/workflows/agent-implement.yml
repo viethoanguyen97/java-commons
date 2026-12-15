@@ -74,6 +74,9 @@ jobs:
           cache: maven
 
       - name: Collect issue and plan
+        env:
+          # Agents read no comments from other people.
+          COMMENTS_BY: "${{ github.repository_owner }} github-actions[bot]"
         run: mkdir -p .agent && bash .github/scripts/agent-issue-context.sh "$ISSUE" > .agent/issue.md
 
       - name: Implement with Claude
