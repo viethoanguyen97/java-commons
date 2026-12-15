@@ -1,5 +1,7 @@
 name: Claude Code
 
+# This run can push, so it must not follow other people's text: only the owner starts it, Claude gets
+# only comments by the owner and our own bots, and it refuses PRs from forks (Maven would run their code).
 on:
   issue_comment:
     types: [created]
@@ -18,7 +20,7 @@ jobs:
         (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
         (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
         (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
-        (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
+        (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
       )
     runs-on: ubuntu-latest
     permissions:
@@ -28,6 +30,20 @@ jobs:
       id-token: write
       actions: read # Required for Claude to read CI results on PRs
     steps:
+      - name: Refuse PRs from forks
+        if: github.event.issue.pull_request || github.event.pull_request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          fork=$(gh pr view "$PR" --repo "$REPO" --json isCrossRepository --jq .isCrossRepository)
+          if [ "$fork" != "false" ]; then
+            echo "::error::PR #$PR comes from a fork. Claude does not run on it, because this job can push."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -45,6 +61,9 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Comments and reviews by anyone else are left out of the prompt. For the same reason
+          # "gh pr view" is not an allowed tool below: it prints all comments.
+          include_comments_by_actor: "${{ github.repository_owner }},claude[bot],github-actions[bot]"
 
           # This is an optional setting that allows Claude to read CI results on PRs
           additional_permissions: |
@@ -58,5 +77,5 @@ jobs:
           # or https://code.claude.com/docs/en/cli-reference for available options
           claude_args: >-
             --max-turns 60
-            --allowedTools "Bash(mvn:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh run view:*)"
+            --allowedTools "Bash(mvn:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(gh pr diff:*),Bash(gh run view:*)"
 

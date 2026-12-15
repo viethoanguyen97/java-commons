@@ -142,10 +142,12 @@ flowchart LR
 - In CI they cannot change `.github/` or `.claude/`, so they cannot loosen their own rules.
 - A PR cannot change its own reviewer: the reviewer's instructions come from `master`.
 - Only the repository owner can start the issue workflow.
-- Agents that work on an issue or fix CI get only the comments of the owner and of the workflows
-  (`github-actions[bot]`). If another person's comment matters, repeat it in your own.
+- Agents that work on an issue, fix CI or answer `@claude` get only the comments of the owner and of
+  our own bots. If another person's comment matters, repeat it in your own.
 
 The exception is `claude.yml`: when the owner mentions `@claude`, that run can push to a branch.
+It does not run on PRs from forks. The text of an issue still reaches the agents, whoever wrote it: read
+all of an outside issue before you label it or mention `@claude` there.
 
 ## When something is stuck
 
