@@ -35,10 +35,11 @@ env:
 jobs:
   sync:
     name: Sync dependency versions into docs
-    # `branches` matches a PR's head branch name too, so accept only CI runs of pushes to this repository.
+    # Only after a green CI run of a push to this repository: `branches` matches a PR's head branch name too.
     if: >-
       github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
