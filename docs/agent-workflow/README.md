@@ -7,6 +7,8 @@ stops. This page describes how it works now; the reasons are in the
 The idea: you work in GitHub issues and pull requests, not in an agent session. You decide twice,
 **when you approve the plan** and **when you merge the PR**. Agents do the work in between.
 
+To run the same flow on your own machine, see [local.md](local.md).
+
 - [From issue to merge](#from-issue-to-merge)
 - [Issue states](#issue-states)
 - [Review of a PR](#review-of-a-pr)

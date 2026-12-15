@@ -29,6 +29,17 @@ To start, open an [issue](https://github.com/viethoanguyen97/agentic-spring-play
 template. The [agent workflow guide](docs/agent-workflow/README.md) explains each step, the commands,
 and what to do when an agent stops.
 
+### On your own machine
+
+The same flow also runs locally, up to the pull request. Open Claude Code in this repository and type:
+
+```text
+/work-issue <describe what you want, or give an issue number>
+```
+
+You approve the plan in the chat. See [Run the agent workflow on your machine](docs/agent-workflow/local.md)
+for the setup, the steps, and how it differs from the cloud.
+
 ## Find your way
 
 - [CLAUDE.md](CLAUDE.md): modules, build commands, conventions (for humans and agents). Each module has its own.

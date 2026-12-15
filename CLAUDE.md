@@ -65,11 +65,14 @@ Never point a test at a fixed `localhost` service; register container addresses 
   It skips integration tests. It blocks only once per turn: a failure you cannot fix must be reported, not hidden.
 - `agents/` — `triage`, `architect` (intake); `implementer`, `ci-doctor`, `upgrade-migrator`
   (execution); `review-conventions`, `review-security`, `review-tests` (PR review). Used by CI and usable locally.
-- `skills/` — `verify` (definition of done), `integrate-tech`, `new-module`, `adr`. Use them when the task matches.
+- `skills/` — `verify` (definition of done), `integrate-tech`, `new-module`, `adr`, `work-issue` (the agent workflow
+  on this machine, issue to PR). Use them when the task matches.
 
 ### Agent workflow (GitHub issues are the source of truth; see `docs/adr/0001` to `0003`)
 
 `docs/agent-workflow/README.md` is the human guide, with diagrams. A PR that changes an agent workflow updates it too.
+The local version (`/work-issue`, `docs/agent-workflow/local.md`) repeats the prompts, models and tool rules of
+`agent-intake.yml`, `agent-implement.yml` and `agent-review.yml` in `work-issue.sh`: change both together.
 
 Issue state is its `agent:*` label: `agent:triage` → `agent:plan` → `agent:planned` → `agent:ready`
 → `agent:in-progress` → `agent:review`; `needs-human` means an agent is waiting for the owner.
