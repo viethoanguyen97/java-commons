@@ -5,8 +5,9 @@ try out and integrate technologies (Kafka, GraphQL, Elasticsearch, Spring Batch,
 agentic workflow. This file holds what applies everywhere. Each module has its own `CLAUDE.md`
 with module-specific notes and pitfalls; read it before changing that module.
 
-- **Group ID:** `com.hovispace`. The repository was called `java-commons`; the parent artifact, the packages
-  (`com.hovispace.javacommons`) and the SonarCloud key keep that name on purpose. Do not rename them.
+- **Group ID:** `com.hovispace`. The repository was called `java-commons`; the parent artifact and the packages
+  (`com.hovispace.javacommons`) keep that name on purpose. Do not rename them. The SonarCloud key follows the
+  repository: `viethoanguyen97_agentic-spring-playground`.
 - **Java Version:** 25
 - **Spring Boot:** 4.2.0 (manages Spring Framework 7.x, Spring Data 4.x, Spring Kafka 4.x, Spring Batch 6.x, Hibernate 7.x, Testcontainers 2.x)
 - **Build Tool:** Apache Maven 3.9+ (no wrapper; CI uses the runner's preinstalled Maven). `maven-enforcer-plugin` fails the build early on Maven < 3.9 or a JDK older than the release (25).
@@ -137,7 +138,7 @@ All managed by the Spring Boot BOM.
 - `sync-dependency-docs.yml` — keeps README badges and the versions in this file in step with the build.
 - `dependabot-auto-merge.yml`, `update-pr-branches.yml` — merge green bot PRs; merge `master` into open PRs.
 
-Secrets: `SONAR_TOKEN` (SonarCloud project `viethoanguyen97_java-commons`), `CLAUDE_CODE_OAUTH_TOKEN`, `PR_UPDATE_TOKEN` (optional).
+Secrets: `SONAR_TOKEN` (SonarCloud organization `viethoanguyen97`, project `viethoanguyen97_agentic-spring-playground`), `CODECOV_TOKEN` (Codecov upload), `CLAUDE_CODE_OAUTH_TOKEN`, `PR_UPDATE_TOKEN` (optional).
 
 ## Adding a module
 

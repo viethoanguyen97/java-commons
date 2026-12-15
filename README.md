@@ -1,8 +1,7 @@
 # agentic-spring-playground
 [![CI](https://github.com/viethoanguyen97/agentic-spring-playground/actions/workflows/ci.yml/badge.svg)](https://github.com/viethoanguyen97/agentic-spring-playground/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/viethoanguyen97/agentic-spring-playground/branch/master/graph/badge.svg)](https://codecov.io/gh/viethoanguyen97/agentic-spring-playground)
-[![codebeat badge](https://codebeat.co/badges/1a7ed76d-8417-4035-9ba4-e062bdaef4ab)](https://codebeat.co/projects/github-com-viethoanguyen97-java-commons-master)
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=viethoanguyen97_java-commons&metric=alert_status)](https://sonarcloud.io/dashboard?id=viethoanguyen97_java-commons)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=viethoanguyen97_agentic-spring-playground&metric=alert_status)](https://sonarcloud.io/dashboard?id=viethoanguyen97_agentic-spring-playground)
 <!-- versions:start -->
 [![Java](https://img.shields.io/badge/Java-25-orange?logo=openjdk)](pom.xml)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?logo=springboot)](pom.xml)
