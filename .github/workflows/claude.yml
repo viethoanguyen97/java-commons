@@ -1,7 +1,8 @@
 name: Claude Code
 
 # This run can push, so it must not follow other people's text: only the owner starts it, Claude gets
-# only comments by the owner and our own bots, and it refuses PRs from forks (Maven would run their code).
+# only comments by the owner and our own bots, and it refuses issues by other people and PRs from forks
+# (Maven would run their code).
 on:
   issue_comment:
     types: [created]
@@ -30,6 +31,12 @@ jobs:
       id-token: write
       actions: read # Required for Claude to read CI results on PRs
     steps:
+      - name: Refuse issues by other people
+        if: github.event.issue && !github.event.issue.pull_request && github.event.issue.user.login != github.repository_owner
+        run: |
+          echo "::error::The repository owner did not write this issue. Claude does not run on it, because this job can push."
+          exit 1
+
       - name: Refuse PRs from forks
         if: github.event.issue.pull_request || github.event.pull_request
         env:

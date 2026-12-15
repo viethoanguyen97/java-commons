@@ -82,6 +82,7 @@ Issue state is its `agent:*` label: `agent:triage` → `agent:plan` → `agent:p
 - `agent-review.yml` runs the three reviewers on every PR with code changes and posts one comment per review.
   Findings are advisory; a reviewer without a result fails the required check `claude-review` (rerun the job).
 - `agent-issue-closed.yml` removes the state labels when an issue closes.
+- Agents work only on issues the owner wrote, and read only comments by the owner and our own bots.
 - Agents never merge, and never change `.github/` or `.claude/` in CI (the push script refuses it).
 
 When you work on an issue locally, read its latest `<!-- agent-plan -->` comment and the ADR on

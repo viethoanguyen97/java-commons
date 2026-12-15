@@ -94,7 +94,12 @@ cmd_start() {
   else
     [[ "$source" =~ ^[0-9]+$ ]] || die "'$source' is not an issue number"
     id="issue-$source"
-    local labels
+    local labels owner author
+    owner=$(cd "$root" && gh repo view --json owner --jq .owner.login) || die "cannot read the repository owner"
+    author=$(cd "$root" && gh issue view "$source" --json author --jq .author.login) || die "cannot read issue #$source"
+    # Others can hide text in their issue (HTML comments), and here the agents' code runs under your account.
+    [ -n "$owner" ] && [ "$author" = "$owner" ] \
+      || die "issue #$source was written by '$author', not by the repository owner. Describe the work in your own words instead: start -"
     labels=$(cd "$root" && gh issue view "$source" --json state,labels \
       --jq 'if .state != "OPEN" then "closed" else ([.labels[].name | select(startswith("agent:"))] | join(", ")) end')
     [ "$labels" != "closed" ] || die "issue #$source is closed"
@@ -109,14 +114,10 @@ cmd_start() {
   # Fetch the issue first: if that fails, no half-created worktree is left behind.
   # Only the owner's comments: anyone can comment on a public issue, and here the agents' code runs
   # under your user account.
-  local context="" owner author
+  local context=""
   if [ "$source" != "-" ]; then
-    owner=$(cd "$root" && gh repo view --json owner --jq .owner.login) || die "cannot read the repository owner"
-    [ -n "$owner" ] || die "cannot read the repository owner"
     context=$(cd "$root" && COMMENTS_BY="$owner" bash .github/scripts/agent-issue-context.sh "$source") || die "cannot read issue #$source"
     [ -n "$context" ] || die "issue #$source came back empty"
-    author=$(cd "$root" && gh issue view "$source" --json author --jq .author.login) || die "cannot read issue #$source"
-    [ "$author" = "$owner" ] || echo "WARNING: issue #$source was written by '$author', not by you. Read all of it on GitHub before you continue." >&2
   fi
   mkdir -p "$worktrees"
   git -C "$root" worktree add -q --no-track -b "$branch" "$dir" origin/master

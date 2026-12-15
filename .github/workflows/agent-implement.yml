@@ -7,8 +7,9 @@ name: Agent Implement
 #   agent:ready -> agent:in-progress -> PR opened, agent:review      (status done)
 #                                    -> needs-human, work pushed     (status blocked / failure)
 #
-# Safety: owner-only trigger; the checkout keeps no credentials, so the agent step holds no
-# token that can push; changes to .github/ or .claude/ are refused; a script commits and pushes.
+# Safety: owner-only trigger, on issues the owner wrote; the checkout keeps no credentials, so the
+# agent step holds no token that can push; changes to .github/ or .claude/ are refused; a script
+# commits and pushes.
 on:
   issues:
     types: [ labeled ]
@@ -31,7 +32,8 @@ jobs:
     if: >-
       github.event.label.name == 'agent:ready' &&
       github.event.issue.pull_request == null &&
-      github.actor == github.repository_owner
+      github.actor == github.repository_owner &&
+      github.event.issue.user.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

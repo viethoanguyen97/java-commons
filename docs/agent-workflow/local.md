@@ -92,9 +92,9 @@ bash $w clean issue-80    # after the merge
 **About the last row:** the agents cannot run `git push` or change anything on GitHub with `gh`, and changes to `.github/` or
 `.claude/` are refused. But Maven runs the code an agent wrote, with your user account and your
 GitHub login. In the cloud that happens on a throwaway machine. So only approve plans you have read,
-and do not use the local flow for issues written by people you do not trust. For a GitHub issue, the
-agents get only your own comments, and `start` warns you if someone else wrote the issue. If another
-person's comment matters, repeat it in the chat.
+and do not paste text from people you do not trust. `start` accepts only GitHub issues that you wrote,
+and the agents get only your own comments. If another person's issue or comment matters, describe it in
+your own words.
 
 ## Do not run both on one issue
 
