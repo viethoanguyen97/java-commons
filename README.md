@@ -1,6 +1,6 @@
-# java-commons
-[![CI](https://github.com/viethoanguyen97/java-commons/actions/workflows/ci.yml/badge.svg)](https://github.com/viethoanguyen97/java-commons/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/viethoanguyen97/java-commons/branch/master/graph/badge.svg)](https://codecov.io/gh/viethoanguyen97/java-commons)
+# agentic-spring-playground
+[![CI](https://github.com/viethoanguyen97/agentic-spring-playground/actions/workflows/ci.yml/badge.svg)](https://github.com/viethoanguyen97/agentic-spring-playground/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/viethoanguyen97/agentic-spring-playground/branch/master/graph/badge.svg)](https://codecov.io/gh/viethoanguyen97/agentic-spring-playground)
 [![codebeat badge](https://codebeat.co/badges/1a7ed76d-8417-4035-9ba4-e062bdaef4ab)](https://codebeat.co/projects/github-com-viethoanguyen97-java-commons-master)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=viethoanguyen97_java-commons&metric=alert_status)](https://sonarcloud.io/dashboard?id=viethoanguyen97_java-commons)
 <!-- versions:start -->
@@ -25,7 +25,7 @@ flowchart LR
     check --> merge{{Owner<br/>merges}}
 ```
 
-To start, open an [issue](https://github.com/viethoanguyen97/java-commons/issues/new/choose) from a
+To start, open an [issue](https://github.com/viethoanguyen97/agentic-spring-playground/issues/new/choose) from a
 template. The [agent workflow guide](docs/agent-workflow/README.md) explains each step, the commands,
 and what to do when an agent stops.
 

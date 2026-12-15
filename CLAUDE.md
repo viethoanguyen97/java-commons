@@ -1,11 +1,12 @@
-# CLAUDE.md — AI Assistant Guide for java-commons
+# CLAUDE.md — AI Assistant Guide for agentic-spring-playground
 
 A multi-module Maven playground that simulates an enterprise Java/Spring codebase. It is used to
 try out and integrate technologies (Kafka, GraphQL, Elasticsearch, Spring Batch, ...) with an
 agentic workflow. This file holds what applies everywhere. Each module has its own `CLAUDE.md`
 with module-specific notes and pitfalls; read it before changing that module.
 
-- **Group ID:** `com.hovispace`
+- **Group ID:** `com.hovispace`. The repository was called `java-commons`; the parent artifact, the packages
+  (`com.hovispace.javacommons`) and the SonarCloud key keep that name on purpose. Do not rename them.
 - **Java Version:** 25
 - **Spring Boot:** 4.2.0 (manages Spring Framework 7.x, Spring Data 4.x, Spring Kafka 4.x, Spring Batch 6.x, Hibernate 7.x, Testcontainers 2.x)
 - **Build Tool:** Apache Maven 3.9+ (no wrapper; CI uses the runner's preinstalled Maven). `maven-enforcer-plugin` fails the build early on Maven < 3.9 or a JDK older than the release (25).
