@@ -106,6 +106,12 @@ cmd_start() {
   if git -C "$root" ls-remote --exit-code --heads origin "$branch" > /dev/null; then
     die "branch $branch already exists on GitHub"
   fi
+  # Fetch the issue first: if that fails, no half-created worktree is left behind.
+  local context=""
+  if [ "$source" != "-" ]; then
+    context=$(cd "$root" && bash .github/scripts/agent-issue-context.sh "$source") || die "cannot read issue #$source"
+    [ -n "$context" ] || die "issue #$source came back empty"
+  fi
   mkdir -p "$worktrees"
   git -C "$root" worktree add -q --no-track -b "$branch" "$dir" origin/master
   mkdir -p "$dir/.agent"
@@ -118,7 +124,7 @@ cmd_start() {
       printf '\n## Comments (oldest first)\n'
     } > "$dir/.agent/issue.md"
   else
-    (cd "$root" && bash .github/scripts/agent-issue-context.sh "$source") > "$dir/.agent/issue.md"
+    printf '%s\n' "$context" > "$dir/.agent/issue.md"
   fi
   echo "$id"
 }
