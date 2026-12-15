@@ -66,4 +66,23 @@ public class EmployeeControllerIntegrationTest {
                 .andExpect(jsonPath("$", hasSize(2)))
                 .andExpect(jsonPath("$[*].name", containsInAnyOrder("grapes", "apples")));
     }
+
+    @Test
+    public void test_that_getEmployeeById_returns_saved_employee_from_database() throws Exception {
+        Employee saved = _employeeRepository.saveAndFlush(new Employee("grapes"));
+
+        _mockMvc.perform(get("/api/employees/{id}", saved.getId()).accept(APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(saved.getId()))
+                .andExpect(jsonPath("$.name").value("grapes"));
+    }
+
+    @Test
+    public void test_that_getEmployeeById_returns_404_when_id_does_not_exist() throws Exception {
+        Employee saved = _employeeRepository.saveAndFlush(new Employee("grapes"));
+
+        _mockMvc.perform(get("/api/employees/{id}", saved.getId() + 1).accept(APPLICATION_JSON))
+                .andExpect(status().isNotFound());
+    }
 }
