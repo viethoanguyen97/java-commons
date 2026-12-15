@@ -85,7 +85,7 @@ jobs:
           allowed_bots: '*'
           claude_args: >-
             --max-turns 25
-            --allowedTools "Read,Glob,Grep,Edit(CLAUDE.md),Edit(AGENTS.md),Write(docs-sync-notes.md)"
+            --allowedTools "Read,Glob,Grep,Edit(CLAUDE.md),Edit(AGENTS.md),Edit(docs-sync-notes.md)"
             --disallowedTools "Bash,WebFetch,WebSearch"
           prompt: |
             The resolved dependency versions of this repository changed.

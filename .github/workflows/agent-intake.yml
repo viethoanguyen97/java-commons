@@ -94,7 +94,7 @@ jobs:
           claude_args: >-
             --model haiku
             --max-turns 20
-            --allowedTools "Read,Glob,Grep,Write(.agent/triage.json)"
+            --allowedTools "Read,Glob,Grep,Edit(.agent/triage.json)"
             --disallowedTools "Bash,Edit,WebFetch,WebSearch"
           prompt: |
             Act as the triage agent defined in .claude/agents/triage.md; follow it exactly.
@@ -173,7 +173,7 @@ jobs:
           claude_args: >-
             --model opus
             --max-turns 40
-            --allowedTools "Read,Glob,Grep,WebSearch,WebFetch,Write(docs/adr/**),Edit(docs/adr/**),Write(.agent/plan.md),Write(.agent/plan-status)"
+            --allowedTools "Read,Glob,Grep,WebSearch,WebFetch,Edit(docs/adr/**),Edit(.agent/plan.md),Edit(.agent/plan-status)"
             --disallowedTools "Bash"
           prompt: |
             Act as the architect agent defined in .claude/agents/architect.md; follow it exactly.
