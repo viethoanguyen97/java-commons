@@ -107,10 +107,16 @@ cmd_start() {
     die "branch $branch already exists on GitHub"
   fi
   # Fetch the issue first: if that fails, no half-created worktree is left behind.
-  local context=""
+  # Only the owner's comments: anyone can comment on a public issue, and here the agents' code runs
+  # under your user account.
+  local context="" owner author
   if [ "$source" != "-" ]; then
-    context=$(cd "$root" && bash .github/scripts/agent-issue-context.sh "$source") || die "cannot read issue #$source"
+    owner=$(cd "$root" && gh repo view --json owner --jq .owner.login) || die "cannot read the repository owner"
+    [ -n "$owner" ] || die "cannot read the repository owner"
+    context=$(cd "$root" && COMMENTS_BY="$owner" bash .github/scripts/agent-issue-context.sh "$source") || die "cannot read issue #$source"
     [ -n "$context" ] || die "issue #$source came back empty"
+    author=$(cd "$root" && gh issue view "$source" --json author --jq .author.login) || die "cannot read issue #$source"
+    [ "$author" = "$owner" ] || echo "WARNING: issue #$source was written by '$author', not by you. Read all of it on GitHub before you continue." >&2
   fi
   mkdir -p "$worktrees"
   git -C "$root" worktree add -q --no-track -b "$branch" "$dir" origin/master
