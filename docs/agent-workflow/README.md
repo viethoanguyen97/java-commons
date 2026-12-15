@@ -7,6 +7,8 @@ stops. This page describes how it works now; the reasons are in the
 The idea: you work in GitHub issues and pull requests, not in an agent session. You decide twice,
 **when you approve the plan** and **when you merge the PR**. Agents do the work in between.
 
+To run the same flow on your own machine, see [local.md](local.md).
+
 - [From issue to merge](#from-issue-to-merge)
 - [Issue states](#issue-states)
 - [Review of a PR](#review-of-a-pr)
@@ -139,9 +141,17 @@ flowchart LR
 - They never merge.
 - In CI they cannot change `.github/` or `.claude/`, so they cannot loosen their own rules.
 - A PR cannot change its own reviewer: the reviewer's instructions come from `master`.
-- Only the repository owner can start the issue workflow.
+- Only the repository owner can start the issue workflow, and only on issues the owner wrote.
+- Agents that work on an issue, fix CI or answer `@claude` get only the comments of the owner and of
+  our own bots. If another person's comment matters, repeat it in your own.
 
 The exception is `claude.yml`: when the owner mentions `@claude`, that run can push to a branch.
+It does not run on PRs from forks or on issues by other people.
+
+**Issues by other people.** The author of an issue can hide text in it (HTML comments, which GitHub does
+not show) and can edit it after you approved the plan. So agents refuse such issues. To work on one,
+open your own issue and describe it in your own words, then mention your issue in theirs. Do not copy
+their text, and do not link to their issue from yours: the architect can open links.
 
 ## When something is stuck
 

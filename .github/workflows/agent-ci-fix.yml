@@ -99,14 +99,20 @@ jobs:
         if: steps.pr.outputs.skip == 'false'
         env:
           PR: ${{ steps.pr.outputs.number }}
+          # Agents read no comments from other people. Inline, not a script: the checkout is the PR
+          # branch, which may be older than the script.
+          COMMENTS_BY: "${{ github.repository_owner }} github-actions[bot]"
         run: |
           set -euo pipefail
           mkdir -p .agent
           # Failing steps only, last 3000 lines: enough for the first error, small enough to read.
           gh run view "$FAILED_RUN" --repo "$REPO" --log-failed | tail -n 3000 > .agent/ci-failure.log || true
-          gh pr view "$PR" --repo "$REPO" --json title,body,comments --jq '
-            "# PR #'"$PR"': \(.title)\n\n## Body\n\n\(.body)\n\n## Comments\n\n"
-            + ([.comments[] | "### \(.author.login)\n\n\(.body)\n"] | join("\n"))' > .agent/pr.md
+          gh pr view "$PR" --repo "$REPO" --json title,body --jq '
+            "# PR #'"$PR"': \(.title)\n\n## Body\n\n\(.body)\n\n## Comments\n"' > .agent/pr.md
+          gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '
+            (env.COMMENTS_BY | split(" ")) as $by
+            | .[] | .user.login as $login | select($by | index($login))
+            | "### \($login)\n\n\(.body)\n"' >> .agent/pr.md
           wc -l .agent/ci-failure.log
 
       - name: Fix with Claude

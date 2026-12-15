@@ -6,6 +6,8 @@
 # Usage: PUSH_TOKEN=... REPO=owner/name agent-commit-push.sh <branch> <message-file>
 # The checkout must use persist-credentials: false, so the agent step never had a token in
 # .git/config; this script pushes with PUSH_TOKEN explicitly.
+#
+# COMMIT_ONLY=true (the local work-issue skill): commit with your own git identity, do not push.
 set -euo pipefail
 branch=$1
 message_file=$2
@@ -25,13 +27,20 @@ if [ -n "$protected" ]; then
   exit 1
 fi
 
-git config user.name "github-actions[bot]"
-git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+if [ "${COMMIT_ONLY:-false}" != "true" ]; then
+  git config user.name "github-actions[bot]"
+  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+fi
 git add -A
 if [ -s "$message_file" ]; then
   git commit -q -F "$message_file"
 else
   git commit -q -m "chore: agent changes on $branch"
+fi
+if [ "${COMMIT_ONLY:-false}" = "true" ]; then
+  echo "Committed $(git rev-parse --short HEAD) on $branch, not pushed."
+  echo "pushed=false" >> "$out"
+  exit 0
 fi
 git push -q "https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/$branch"
 echo "Pushed $(git rev-parse --short HEAD) to $branch:"
