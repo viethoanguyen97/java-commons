@@ -1,0 +1,29 @@
+name: Agent Issue Closed
+
+# A closed issue has no agent state: remove its agent:* and needs-human labels, so that label
+# queries ("what is in review?", "what waits for me?") list open work only.
+# Type, size and module labels stay; the metrics need them.
+on:
+  issues:
+    types: [ closed ]
+
+permissions:
+  issues: write
+
+jobs:
+  clear-state:
+    name: Clear agent state
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove state labels
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Read now, not from the event: a label may have changed since.
+          labels=$(gh issue view "$ISSUE" --repo "$REPO" --json labels \
+            --jq '[.labels[].name | select(startswith("agent:") or . == "needs-human")] | join(",")')
+          if [ -z "$labels" ]; then echo "No state labels."; exit 0; fi
+          gh issue edit "$ISSUE" --repo "$REPO" --remove-label "$labels"
