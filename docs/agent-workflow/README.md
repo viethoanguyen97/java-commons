@@ -120,20 +120,21 @@ flowchart TD
 ```
 
 A green Dependabot PR is merged automatically, unless an agent changed it: then it gets
-`needs-human` and waits for you.
+`needs-human` and waits for you. Dependabot proposes a new version only after 7 days, because hijacked
+releases are usually found within days; security updates come at once.
 
 ## What agents cannot do
 
 Issues, PRs, logs and release notes are untrusted text that an agent reads. So agents do not act on
-GitHub themselves: they write files, and a script checks them and acts. When agents implement, fix CI
-or review, their token cannot push code. The intake job's token can, because the same job commits the
-ADR; there the agents have no shell and may only write their result files and `docs/adr/`.
+GitHub themselves: they write files in a job whose token can only read. A second job on a fresh machine
+checks those files, using scripts from `master`, and acts. Agents that run code have no web access.
+[ADR 0004](../adr/0004-agents-hold-no-credential-that-can-write.md) has the reasons.
 
 ```mermaid
 flowchart LR
     text[/Issue, PR, diff, CI log/] --> agent
-    agent[Agent<br/>only writes files] --> files[/"Changed files,<br/>results in .agent/"/]
-    files --> script[Workflow script<br/>checks, then acts]
+    agent[Agent job<br/>read-only token] --> files[/"Changed files,<br/>results in .agent/"/]
+    files --> script[Publish job<br/>checks, then acts]
     script -- "allowed" --> github[(GitHub)]
     script -- "touches .github/ or .claude/" --> refused([Refused])
 ```
@@ -173,6 +174,11 @@ their text, and do not link to their issue from yours: the architect can open li
 | [`agent-review.yml`](../../.github/workflows/agent-review.yml) | PR opened or pushed | [`review-conventions`](../../.claude/agents/review-conventions.md), [`review-security`](../../.claude/agents/review-security.md), [`review-tests`](../../.claude/agents/review-tests.md) (Sonnet) |
 | [`agent-ci-fix.yml`](../../.github/workflows/agent-ci-fix.yml) | CI failed on an agent or Dependabot PR | [`ci-doctor`](../../.claude/agents/ci-doctor.md) (Sonnet), [`upgrade-migrator`](../../.claude/agents/upgrade-migrator.md) (Opus) |
 | [`agent-issue-closed.yml`](../../.github/workflows/agent-issue-closed.yml) | Issue closed | none |
+
+Keep `PR_UPDATE_TOKEN` small: a fine-grained token for this repository only, with Contents, Issues and
+Pull requests read/write, **without** Workflows, and with an expiry date.
+Without Workflows, GitHub may refuse automatic merges and updates of PRs that change workflow files, such as
+Dependabot updates of actions. Merge those yourself.
 
 | Secret | Needed for | Set it for |
 |---|---|---|

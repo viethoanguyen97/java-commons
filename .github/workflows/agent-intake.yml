@@ -12,8 +12,8 @@ name: Agent Intake
 #
 # Only the repository owner can start any of this, and only on an issue the owner wrote: the author of
 # an issue can hide text in it (HTML comments) and can edit it after the plan is approved.
-# Claude never gets a write token: it writes .agent/*.json|md files, and the shell steps below
-# validate them and act on GitHub.
+# Claude never gets a write token (docs/adr/0004): the agent jobs are read-only and hand over files;
+# the apply and publish jobs validate them and act on GitHub.
 on:
   issues:
     types: [ labeled ]
@@ -24,11 +24,11 @@ concurrency:
   group: agent-intake-${{ github.event.issue.number }}
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  issues: write
-  pull-requests: read
-  id-token: write
+permissions: {}
+
+env:
+  ISSUE: ${{ github.event.issue.number }}
+  REPO: ${{ github.repository }}
 
 jobs:
   outside-issue:
@@ -40,12 +40,12 @@ jobs:
       github.event.issue.user.login != github.repository_owner &&
       contains(fromJSON('["agent:triage", "agent:plan", "agent:ready"]'), github.event.label.name)
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     steps:
       - name: Explain
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ISSUE: ${{ github.event.issue.number }}
-          REPO: ${{ github.repository }}
         run: |
           gh issue comment "$ISSUE" --repo "$REPO" --body "Agents only work on issues written by the repository owner. To have them work on this, the owner opens a new issue and describes it in their own words."
 
@@ -97,41 +97,72 @@ jobs:
     needs: route
     if: needs.route.outputs.triage == 'true'
     runs-on: ubuntu-latest
-    outputs:
-      ready: ${{ steps.apply.outputs.ready }}
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ISSUE: ${{ github.event.issue.number }}
-      REPO: ${{ github.repository }}
+    permissions:
+      contents: read
+      issues: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Collect issue
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Agents read no comments from other people.
           COMMENTS_BY: "${{ github.repository_owner }} github-actions[bot]"
         run: mkdir -p .agent && bash .github/scripts/agent-issue-context.sh "$ISSUE" > .agent/issue.md
 
       - name: Triage with Claude
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           claude_args: >-
             --model haiku
             --max-turns 20
-            --allowedTools "Read,Glob,Grep,Edit(.agent/triage.json)"
+            --permission-mode default
+            --allowedTools "Read(./**),Edit(.agent/triage.json)"
             --disallowedTools "Bash,Edit,WebFetch,WebSearch"
           prompt: |
             Act as the triage agent defined in .claude/agents/triage.md; follow it exactly.
             The issue (#${{ github.event.issue.number }}) with its comments is in .agent/issue.md.
             Write your result to .agent/triage.json.
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: triage
+          path: .agent/triage.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 5
+
+  apply-triage:
+    name: Apply triage
+    needs: triage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      ready: ${{ steps.apply.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: triage
+          path: ${{ runner.temp }}/triage
+
       - name: Apply triage result
         id: apply
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          f=.agent/triage.json
+          f="$RUNNER_TEMP/triage/triage.json"
           if ! jq -e '.decision and .type and .modules and .size and .summary' "$f" > /dev/null 2>&1; then
             gh issue edit "$ISSUE" --repo "$REPO" --add-label needs-human
             gh issue comment "$ISSUE" --repo "$REPO" --body "Triage agent produced no valid result. A human should look at the [run log]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID)."
@@ -162,7 +193,7 @@ jobs:
             fi
           } > "$RUNNER_TEMP/comment.md"
           gh issue comment "$ISSUE" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
-          [ -n "$labels" ] && gh issue edit "$ISSUE" --repo "$REPO" --add-label "$labels"
+          if [ -n "$labels" ]; then gh issue edit "$ISSUE" --repo "$REPO" --add-label "$labels"; fi
 
           case "$decision" in
             ready)
@@ -175,57 +206,97 @@ jobs:
 
   plan:
     name: Plan
-    needs: [ route, triage ]
+    needs: [ route, apply-triage ]
     # Runs after a "ready" triage in this run, or on its own when routed here.
     if: >-
       always() && needs.route.result == 'success' &&
-      (needs.route.outputs.plan == 'true' || needs.triage.outputs.ready == 'true')
+      (needs.route.outputs.plan == 'true' || needs.apply-triage.outputs.ready == 'true')
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ISSUE: ${{ github.event.issue.number }}
-      REPO: ${{ github.repository }}
+    # Read only: the architect reads web pages. No shell either.
+    permissions:
+      contents: read
+      issues: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Collect issue
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Agents read no comments from other people.
           COMMENTS_BY: "${{ github.repository_owner }} github-actions[bot]"
         run: mkdir -p .agent && bash .github/scripts/agent-issue-context.sh "$ISSUE" > .agent/issue.md
 
       - name: Plan with Claude
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           claude_args: >-
             --model opus
             --max-turns 40
-            --allowedTools "Read,Glob,Grep,WebSearch,WebFetch,Edit(docs/adr/**),Edit(.agent/plan.md),Edit(.agent/plan-status)"
+            --permission-mode default
+            --allowedTools "Read(./**),WebSearch,WebFetch,Edit(docs/adr/**),Edit(.agent/plan.md),Edit(.agent/plan-status)"
             --disallowedTools "Bash"
           prompt: |
             Act as the architect agent defined in .claude/agents/architect.md; follow it exactly.
             The issue (#${{ github.event.issue.number }}) with its comments, including the triage
             result and any owner feedback or /replan request, is in .agent/issue.md.
 
-      - name: Check changed files
+      - name: Pack the plan
         run: |
           set -euo pipefail
-          bad=$(git status --porcelain --untracked-files=all | cut -c4- | grep -vE '^docs/adr/' || true)
+          mkdir -p "$RUNNER_TEMP/work"
+          cp .agent/plan.md .agent/plan-status "$RUNNER_TEMP/work/" 2>/dev/null || true
+          git add -A
+          git diff --cached --binary HEAD > "$RUNNER_TEMP/work/changes.patch"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}/work
+          retention-days: 5
+
+  publish-plan:
+    name: Publish plan
+    needs: plan
+    # always(): triage is skipped on a re-plan, and a skipped job upstream would skip this one too.
+    if: ${{ always() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}/work
+
+      - name: Apply the architect's ADR
+        run: |
+          set -euo pipefail
+          patch="$RUNNER_TEMP/work/changes.patch"
+          if [ -s "$patch" ]; then git apply --index --whitespace=nowarn "$patch"; fi
+          bad=$(git diff --cached --name-only --no-renames -z | tr '\0' '\n' | grep -vE '^docs/adr/' || true)
           if [ -n "$bad" ]; then
             echo "::error::Architect changed files outside docs/adr/:"; echo "$bad"; exit 1
           fi
 
       - name: Publish plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if [ ! -s .agent/plan.md ]; then
+          work="$RUNNER_TEMP/work"
+          if [ ! -s "$work/plan.md" ]; then
             gh issue edit "$ISSUE" --repo "$REPO" --add-label needs-human
             gh issue comment "$ISSUE" --repo "$REPO" --body "Architect agent wrote no plan. See the [run log]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID)."
             exit 0
           fi
-          status=$(tr -d '[:space:]' < .agent/plan-status 2>/dev/null || echo ready)
+          status=$(tr -d '[:space:]' < "$work/plan-status" 2>/dev/null || echo ready)
           branch="agent/issue-$ISSUE"
 
           adr_note=""
@@ -242,10 +313,10 @@ jobs:
 
           {
             echo "<!-- agent-plan -->"
-            cat .agent/plan.md
+            cat "$work/plan.md"
             echo
             echo "---"
-            [ -n "$adr_note" ] && echo "$adr_note"
+            if [ -n "$adr_note" ]; then echo "$adr_note"; fi
             if [ "$status" = "needs-info" ]; then
               echo "The architect needs answers before the plan is final. Reply in a comment; planning runs again."
             else
@@ -265,14 +336,14 @@ jobs:
     needs: route
     if: needs.route.outputs.approve == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     steps:
       - name: Mark ready for implementation
         env:
           # PR_UPDATE_TOKEN, so the agent:ready label can start the implementation workflow;
           # a label set with GITHUB_TOKEN triggers no workflows.
           GH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
-          ISSUE: ${{ github.event.issue.number }}
-          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           gh issue edit "$ISSUE" --repo "$REPO" --remove-label agent:planned --add-label agent:ready

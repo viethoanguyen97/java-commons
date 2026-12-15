@@ -4,8 +4,8 @@
 # workflows, hooks or instructions. Writes pushed=true|false to $GITHUB_OUTPUT.
 #
 # Usage: PUSH_TOKEN=... REPO=owner/name agent-commit-push.sh <branch> <message-file>
-# The checkout must use persist-credentials: false, so the agent step never had a token in
-# .git/config; this script pushes with PUSH_TOKEN explicitly.
+# PUSH_TOKEN can push, so in CI this runs in a job where no agent ran, and the workflow takes this
+# script from master, not from the agent's work (docs/adr/0004).
 #
 # COMMIT_ONLY=true (the local work-issue skill): commit with your own git identity, do not push.
 set -euo pipefail
@@ -13,17 +13,21 @@ branch=$1
 message_file=$2
 out=${GITHUB_OUTPUT:-/dev/null}
 
-changed=$(git status --porcelain --untracked-files=all | cut -c4- | sed 's/.* -> //')
+git add -A
+# From the index, not "git status": that shows renames as "old -> new" and quotes unusual names, so a
+# protected path could hide. Both sides of a rename are listed here.
+changed=$(git diff --cached --name-only --no-renames -z | tr '\0' '\n')
 if [ -z "$changed" ]; then
   echo "No changes to commit."
   echo "pushed=false" >> "$out"
   exit 0
 fi
 
-protected=$(grep -E '^(\.github/|\.claude/)' <<< "$changed" || true)
+protected=$(grep -iE '^(\.github/|\.claude/)' <<< "$changed" || true)
 if [ -n "$protected" ]; then
   echo "::error::Agent changed protected paths; nothing is pushed:"
   echo "$protected"
+  git reset -q
   exit 1
 fi
 
@@ -31,7 +35,6 @@ if [ "${COMMIT_ONLY:-false}" != "true" ]; then
   git config user.name "github-actions[bot]"
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 fi
-git add -A
 if [ -s "$message_file" ]; then
   git commit -q -F "$message_file"
 else

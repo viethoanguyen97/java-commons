@@ -4,6 +4,8 @@ name: Dependabot Auto-Merge
 # passed for the PR's current head commit:
 #   - Dependabot PRs (dependabot/* branches, authored by Dependabot)
 #   - the docs sync PR (chore/sync-dependency-docs), only if it touches doc files alone
+# Never a PR from a fork: anyone can name a branch dependabot/* or chore/sync-dependency-docs, and
+# CLAUDE.md steers every agent.
 # This workflow never checks out or runs PR code, so the write token is safe here.
 on:
   workflow_run:
@@ -23,6 +25,7 @@ jobs:
     if: >
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       (startsWith(github.event.workflow_run.head_branch, 'dependabot/') ||
        github.event.workflow_run.head_branch == 'chore/sync-dependency-docs')
     steps:
@@ -40,15 +43,16 @@ jobs:
 
           if [ "$HEAD_BRANCH" = "chore/sync-dependency-docs" ]; then
             kind="docs sync"
-            author_filter='true'
+            # Opened by sync-dependency-docs.yml, with PR_UPDATE_TOKEN (the owner) or GITHUB_TOKEN.
+            author_filter='.author.login == "${{ github.repository_owner }}" or .author.login == "app/github-actions"'
           else
             kind="Dependabot"
             author_filter='.author.login == "app/dependabot" or .author.login == "dependabot[bot]"'
           fi
 
           pr=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --base master --state open \
-            --json number,author,headRefOid \
-            --jq ".[] | select($author_filter) | \"\(.number) \(.headRefOid)\"")
+            --json number,author,headRefOid,isCrossRepository \
+            --jq ".[] | select(.isCrossRepository | not) | select($author_filter) | \"\(.number) \(.headRefOid)\"")
 
           if [ -z "$pr" ]; then
             echo "No open $kind PR for branch $HEAD_BRANCH; skipping."

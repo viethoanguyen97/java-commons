@@ -23,9 +23,9 @@ concurrency:
   group: sync-dependency-docs
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  pull-requests: write
+# The sync job runs Maven (third-party plugins) and Claude, so it is read-only; the publish job, on a
+# fresh machine, checks the patch and opens the PR (docs/adr/0004).
+permissions: {}
 
 env:
   SNAPSHOT: .github/dependency-versions.properties
@@ -35,12 +35,19 @@ jobs:
   sync:
     name: Sync dependency versions into docs
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.versions.outputs.changed }}
+      diff: ${{ steps.versions.outputs.diff }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '25'
           distribution: 'temurin'
@@ -77,7 +84,7 @@ jobs:
 
       - name: Update CLAUDE.md with Claude
         if: steps.versions.outputs.changed == 'true'
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -85,7 +92,8 @@ jobs:
           allowed_bots: '*'
           claude_args: >-
             --max-turns 25
-            --allowedTools "Read,Glob,Grep,Edit(CLAUDE.md),Edit(AGENTS.md),Edit(docs-sync-notes.md)"
+            --permission-mode default
+            --allowedTools "Read(./**),Edit(CLAUDE.md),Edit(AGENTS.md),Edit(docs-sync-notes.md)"
             --disallowedTools "Bash,WebFetch,WebSearch"
           prompt: |
             The resolved dependency versions of this repository changed.
@@ -112,10 +120,40 @@ jobs:
             - Finally write docs-sync-notes.md: a short bullet list of what you changed and
               any spots that need a human look. Write "No doc changes needed." if you changed nothing.
 
-      - name: Check only doc files changed
+      - name: Pack the changes
         if: steps.versions.outputs.changed == 'true'
         run: |
           set -euo pipefail
+          git add -A
+          git diff --cached --binary HEAD > "$RUNNER_TEMP/changes.patch"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.versions.outputs.changed == 'true'
+        with:
+          name: docs-sync
+          path: ${{ runner.temp }}/changes.patch
+          retention-days: 5
+
+  publish:
+    name: Open docs PR
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-sync
+          path: ${{ runner.temp }}/work
+
+      - name: Apply the changes, doc files only
+        run: |
+          set -euo pipefail
+          git apply --whitespace=nowarn "$RUNNER_TEMP/work/changes.patch"
           allowed='^(README\.md|CLAUDE\.md|AGENTS\.md|\.github/dependency-versions\.properties|docs-sync-notes\.md)$'
           bad=$(git status --porcelain --untracked-files=all | cut -c4- | grep -vE "$allowed" || true)
           if [ -n "$bad" ]; then
@@ -125,9 +163,8 @@ jobs:
           fi
 
       - name: Write PR body
-        if: steps.versions.outputs.changed == 'true'
         env:
-          VERSIONS_DIFF: ${{ steps.versions.outputs.diff }}
+          VERSIONS_DIFF: ${{ needs.sync.outputs.diff }}
         run: |
           set -euo pipefail
           {
@@ -144,8 +181,7 @@ jobs:
           rm -f "$NOTES"
 
       - name: Open or update docs PR
-        if: steps.versions.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7.0.11
         with:
           # PR_UPDATE_TOKEN so CI runs on the PR; GITHUB_TOKEN pushes don't start workflows.
           token: ${{ secrets.PR_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}

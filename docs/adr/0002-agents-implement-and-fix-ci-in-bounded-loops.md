@@ -1,6 +1,6 @@
 # 0002. Let agents implement approved issues and fix red CI, within fixed bounds
 
-- Status: Accepted
+- Status: Accepted; the credential rules are replaced by [0004](0004-agents-hold-no-credential-that-can-write.md)
 - Date: 2026-12-14
 
 ## Context
