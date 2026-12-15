@@ -9,4 +9,28 @@
 [![Spring Framework](https://img.shields.io/badge/Spring%20Framework-7.1.0-6DB33F?logo=spring)](pom.xml)
 <!-- versions:end -->
 
-A refactor-repository of my all existing Java repositories contains all common codes can be used for practical cases.
+A playground that simulates an enterprise Java application: a multi-module Maven build with Spring,
+used to try out and integrate technologies such as Kafka, GraphQL, Elasticsearch and Spring Batch.
+Most of the work is done by AI agents that run in GitHub Actions. A human approves the plan and
+merges the result.
+
+## How a change is made
+
+```mermaid
+flowchart LR
+    issue([Issue]) --> plan[Agents triage<br/>and plan]
+    plan --> approve{{Owner<br/>approves}}
+    approve --> implement[Agent<br/>implements]
+    implement --> check[CI and three<br/>reviewer agents]
+    check --> merge{{Owner<br/>merges}}
+```
+
+To start, open an [issue](https://github.com/viethoanguyen97/java-commons/issues/new/choose) from a
+template. The [agent workflow guide](docs/agent-workflow/README.md) explains each step, the commands,
+and what to do when an agent stops.
+
+## Find your way
+
+- [CLAUDE.md](CLAUDE.md): modules, build commands, conventions (for humans and agents). Each module has its own.
+- [docs/agent-workflow](docs/agent-workflow/README.md): how agents plan, implement, review and fix CI.
+- [docs/adr](docs/adr/README.md): architecture decisions and their reasons.

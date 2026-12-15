@@ -1,0 +1,210 @@
+name: Agent Review
+
+# Phase 3 of the agent workflow (docs/adr/0003). Three reviewers read every PR in parallel and
+# their findings are merged into one comment. Each review is a new comment, so it notifies and
+# stands below the commits it covers; the previous one is hidden as outdated:
+#
+#   scope   -> skips docs-only PRs, and pushes that leave the PR's own diff unchanged
+#              (update-pr-branches.yml merges master into every open PR)
+#   review  -> conventions | security | tests (.claude/agents/review-*.md), read-only
+#   claude-review -> render-review.mjs validates the results and writes the comment
+#
+# "claude-review" is a required status check in the master ruleset: renaming that job blocks every
+# merge. Skipped (docs-only, draft, already reviewed) counts as passed.
+#
+# The review is advisory: findings do not fail the run. A reviewer that gives no result does,
+# so a review that never happened cannot look like a clean one.
+on:
+  pull_request:
+    types: [ opened, synchronize, ready_for_review, reopened ]
+
+concurrency:
+  group: agent-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  REPO: ${{ github.repository }}
+  PR: ${{ github.event.pull_request.number }}
+  BASE_REF: ${{ github.event.pull_request.base.ref }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  scope:
+    name: Scope
+    # Forks get no secrets, so a review could not run.
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      review: ${{ steps.scope.outputs.review }}
+      patch_id: ${{ steps.scope.outputs.patch_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether to review
+        id: scope
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          range="origin/$BASE_REF...HEAD"
+          # patch-id ignores line numbers, so merging master in does not change it.
+          patch_id=$(git diff "$range" | git patch-id --stable | cut -d' ' -f1)
+          # Of the latest review only; "none" if it was incomplete.
+          reviewed=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '
+            .[] | select(.user.login == "github-actions[bot]")
+                | select(.body | startswith("<!-- agent-pr-review -->"))
+                | (.body | capture("<!-- patch-id:(?<id>[0-9a-f]+) -->").id) // "none"' | tail -1)
+
+          # Markdown and images are docs, except the files that steer agents.
+          code=$(git diff --name-only "$range" | awk '
+            /(^|\/)CLAUDE\.md$/ || /^\.(claude|github)\// { print; next }
+            !/\.(md|png|jpe?g|gif|svg)$/ { print }')
+
+          review=true
+          if [ -z "$code" ]; then
+            review=false; echo "Docs only; no review."
+          elif [ -n "$patch_id" ] && [ "$reviewed" = "$patch_id" ]; then
+            review=false; echo "This diff was already reviewed."
+          fi
+          { echo "review=$review"; echo "patch_id=$patch_id"; } >> "$GITHUB_OUTPUT"
+
+  review:
+    name: Review (${{ matrix.reviewer }})
+    needs: scope
+    if: needs.scope.outputs.review == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Claude runs here: nothing in this job may write to the repository or the PR.
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        reviewer: [ conventions, security, tests ]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Collect PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REVIEWER: ${{ matrix.reviewer }}
+        run: |
+          set -euo pipefail
+          mkdir -p .agent
+          git diff "origin/$BASE_REF...HEAD" > .agent/pr.diff
+          gh pr view "$PR" --repo "$REPO" --json number,title,body,author,files --jq '
+            "# PR #\(.number): \(.title)\n\nAuthor: \(.author.login)\n\n## Body\n\n\(.body)\n\n## Changed files\n\n"
+            + ([.files[] | "- \(.path) (+\(.additions) -\(.deletions))"] | join("\n"))' > .agent/pr.md
+          # The instructions come from the base branch, so a PR cannot rewrite its own reviewer.
+          # Only a PR that adds a new reviewer falls back to its own copy.
+          agent=".claude/agents/review-$REVIEWER.md"
+          git show "origin/$BASE_REF:$agent" > .agent/reviewer.md 2>/dev/null || cp "$agent" .agent/reviewer.md
+
+      - name: Review with Claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Runs started by Dependabot only see Dependabot secrets: CLAUDE_CODE_OAUTH_TOKEN
+          # must also be set under Settings > Secrets and variables > Dependabot.
+          allowed_bots: 'dependabot[bot],github-actions[bot]'
+          # The path rule must be Edit(...): it also covers the Write tool, while a Write(...) path
+          # rule grants nothing. Every other path stays denied.
+          claude_args: >-
+            --model sonnet
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,Edit(.agent/review.json)"
+            --disallowedTools "Bash,Edit,WebFetch,WebSearch"
+          prompt: |
+            Act as the reviewer defined in .agent/reviewer.md; follow it exactly.
+            The pull request is in .agent/pr.md and its diff in .agent/pr.diff.
+            claude-code-action replaced .claude/ and the root CLAUDE.md with the base branch's version
+            before you started; the PR's version is in the diff and under .claude-pr/.
+            Write your result to .agent/review.json.
+
+      - name: Keep result
+        run: cp .agent/review.json "$RUNNER_TEMP/review.json"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: review-${{ matrix.reviewer }}
+          path: ${{ runner.temp }}/review.json
+          retention-days: 30
+
+  claude-review:
+    name: claude-review
+    needs: [ scope, review ]
+    # Also runs after a failed scope or reviewer: a skipped required check would count as passed.
+    if: ${{ !cancelled() && (needs.scope.result == 'failure' || needs.scope.outputs.review == 'true') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: review-*
+          path: ${{ runner.temp }}/reviews
+
+      - name: Render comment
+        id: render
+        env:
+          PATCH_ID: ${{ needs.scope.outputs.patch_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/reviews"
+          # This job can write to the PR, so it runs the base branch's script, not the PR's
+          # (except in the PR that first adds it).
+          script=.github/scripts/render-review.mjs
+          git show "origin/$BASE_REF:$script" > "$RUNNER_TEMP/render.mjs" 2>/dev/null || cp "$script" "$RUNNER_TEMP/render.mjs"
+          node "$RUNNER_TEMP/render.mjs" "$RUNNER_TEMP/reviews" conventions security tests > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post the review, hide earlier ones
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          earlier=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '
+            .[] | select(.user.login == "github-actions[bot]")
+                | select(.body | startswith("<!-- agent-pr-review -->")) | .node_id')
+          gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
+          for id in $earlier; do
+            # Cosmetic: the new review is posted, so a failure here must not fail the check.
+            gh api graphql -f id="$id" -f query='
+              mutation($id: ID!) {
+                minimizeComment(input: { subjectId: $id, classifier: OUTDATED }) { minimizedComment { isMinimized } }
+              }' --silent || echo "::warning::Could not hide the earlier review $id"
+          done
+
+      - name: Fail if a reviewer gave no result
+        if: steps.render.outputs.failed != ''
+        env:
+          FAILED: ${{ steps.render.outputs.failed }}
+        run: |
+          echo "::error::No valid review from: $FAILED"
+          exit 1
