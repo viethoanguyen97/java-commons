@@ -52,10 +52,12 @@ docker_runs() { docker info > /dev/null 2>&1; }
 
 # run_agent <name> <model> <max-turns> <allowed> <disallowed> <prompt>
 # Project settings only, no personal settings, plugins or MCP servers: what the cloud run sees.
+# Agents read only the worktree: a plain "Read" rule would cover every file of your user account.
 run_agent() {
   local log=".agent/run-$1.json"
   echo "== $1 ($2) is working ..." >&2
-  env -u GH_TOKEN -u GITHUB_TOKEN claude -p "$6" --model "$2" --max-turns "$3" \
+  env -u GH_TOKEN -u GITHUB_TOKEN CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 \
+    claude -p "$6" --model "$2" --max-turns "$3" --permission-mode default \
     --allowedTools "$4" --disallowedTools "$5" \
     --setting-sources project --strict-mcp-config --output-format json \
     < /dev/null > "$log" 2> "$log.err" || { tail -5 "$log.err" >&2; echo "   $1 exited with an error; see $PWD/$log" >&2; }
@@ -145,7 +147,7 @@ cmd_note() {
 
 cmd_triage() {
   use "$@"; rm -f .agent/triage.json
-  run_agent triage haiku 20 "Read,Glob,Grep,Edit(.agent/triage.json)" "Bash,PowerShell,Edit,WebFetch,WebSearch" \
+  run_agent triage haiku 20 "Read(./**),Edit(.agent/triage.json)" "Bash,PowerShell,Edit,WebFetch,WebSearch" \
     "Act as the triage agent defined in .claude/agents/triage.md; follow it exactly.
 $(issue_prompt)
 Write your result to .agent/triage.json."
@@ -171,7 +173,7 @@ cmd_plan() {
     git reset -q --keep HEAD~1; rm -f .agent/adr-commit
   fi
   run_agent architect opus 40 \
-    "Read,Glob,Grep,WebSearch,WebFetch,Edit(docs/adr/**),Edit(.agent/plan.md),Edit(.agent/plan-status)" "Bash,PowerShell" \
+    "Read(./**),WebSearch,WebFetch,Edit(docs/adr/**),Edit(.agent/plan.md),Edit(.agent/plan-status)" "Bash,PowerShell" \
     "Act as the architect agent defined in .claude/agents/architect.md; follow it exactly.
 $(issue_prompt)
 They include the triage result and any owner feedback."
@@ -201,7 +203,7 @@ cmd_implement() {
   local docker="Docker is running."
   docker_runs || docker="Docker is NOT running on this machine: skip integration tests that need it, and say so in pr-body.md. CI runs them. That alone is not a reason for status blocked."
   run_agent implementer sonnet 120 \
-    "Read,Glob,Grep,Edit,Write,Bash(mvn:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(ls:*)" "PowerShell,WebFetch,WebSearch" \
+    "Read(./**),Edit(./**),Bash(mvn:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(ls:*)" "PowerShell,WebFetch,WebSearch,Bash(gh:*)" \
     "Act as the implementer agent defined in .claude/agents/implementer.md; follow it exactly.
 $(issue_prompt)
 The plan is approved. If owner comments after the plan ask for changes, make them too.
@@ -255,7 +257,7 @@ cmd_review() {
   local r
   for r in conventions security tests; do
     mkdir -p ".agent/reviews/review-$r"; rm -f ".agent/reviews/review-$r/review.json"
-    run_agent "review-$r" sonnet 40 "Read,Glob,Grep,Edit(.agent/reviews/review-$r/review.json)" "Bash,PowerShell,Edit,WebFetch,WebSearch" \
+    run_agent "review-$r" sonnet 40 "Read(./**),Edit(.agent/reviews/review-$r/review.json)" "Bash,PowerShell,Edit,WebFetch,WebSearch" \
       "Act as the reviewer defined in .claude/agents/review-$r.md; follow it exactly.
 The pull request is in .agent/pr.md and its diff in .agent/pr.diff.
 Write your result to .agent/reviews/review-$r/review.json instead of .agent/review.json." &

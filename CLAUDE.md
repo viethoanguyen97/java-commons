@@ -68,7 +68,7 @@ Never point a test at a fixed `localhost` service; register container addresses 
 - `skills/` — `verify` (definition of done), `integrate-tech`, `new-module`, `adr`, `work-issue` (the agent workflow
   on this machine, issue to PR). Use them when the task matches.
 
-### Agent workflow (GitHub issues are the source of truth; see `docs/adr/0001` to `0003`)
+### Agent workflow (GitHub issues are the source of truth; see `docs/adr/0001` to `0004`)
 
 `docs/agent-workflow/README.md` is the human guide, with diagrams. A PR that changes an agent workflow updates it too.
 The local version (`/work-issue`, `docs/agent-workflow/local.md`) repeats the prompts, models and tool rules of
@@ -83,6 +83,8 @@ Issue state is its `agent:*` label: `agent:triage` → `agent:plan` → `agent:p
   Findings are advisory; a reviewer without a result fails the required check `claude-review` (rerun the job).
 - `agent-issue-closed.yml` removes the state labels when an issue closes.
 - Agents work only on issues the owner wrote, and read only comments by the owner and our own bots.
+- An agent job has a read-only token and hands over a patch; a separate publish job, with scripts from `master`,
+  checks and pushes it. Never give an agent job a write permission, `id-token` or another secret (`docs/adr/0004`).
 - Agents never merge, and never change `.github/` or `.claude/` in CI (the push script refuses it).
 
 When you work on an issue locally, read its latest `<!-- agent-plan -->` comment and the ADR on

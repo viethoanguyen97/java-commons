@@ -9,6 +9,10 @@ name: Agent CI Fix
 #
 # Infra failures (Maven Central 429, network) are rerun without code changes; they count as attempts.
 # Only branches of this repository: workflow_run has secrets, so fork code must never run here.
+#
+# Safety (docs/adr/0004): the fix job runs PR code and new dependency versions, so it holds no token
+# that can write and the agent has no web access; its work leaves as a patch. The publish job, on a
+# fresh machine and with scripts from master, checks the patch, commits and pushes.
 on:
   workflow_run:
     workflows: [ CI ]
@@ -18,20 +22,18 @@ concurrency:
   group: agent-ci-fix-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
-permissions:
-  # GITHUB_TOKEN reaches the Claude step, so it must not be able to push. Pushes use PR_UPDATE_TOKEN.
-  contents: read
-  actions: write        # rerun failed jobs on infra failures
-  issues: write
-  pull-requests: write
-  id-token: write
+permissions: {}
 
 env:
   MAX_ATTEMPTS: 3
+  REPO: ${{ github.repository }}
+  BRANCH: ${{ github.event.workflow_run.head_branch }}
+  HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+  FAILED_RUN: ${{ github.event.workflow_run.id }}
 
 jobs:
-  fix:
-    name: Fix CI
+  find:
+    name: Find PR
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.event == 'pull_request' &&
@@ -39,27 +41,33 @@ jobs:
       (startsWith(github.event.workflow_run.head_branch, 'agent/') ||
        startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      REPO: ${{ github.repository }}
-      BRANCH: ${{ github.event.workflow_run.head_branch }}
-      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-      FAILED_RUN: ${{ github.event.workflow_run.id }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      skip: ${{ steps.pr.outputs.skip }}
+      number: ${{ steps.pr.outputs.number }}
+      attempt: ${{ steps.pr.outputs.attempt }}
+      agent: ${{ steps.pr.outputs.agent }}
+      model: ${{ steps.pr.outputs.model }}
     steps:
       - name: Find PR and count attempts
         id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,headRefOid \
-            --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number" | head -1)
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,headRefOid,isCrossRepository \
+            --jq ".[] | select(.headRefOid == \"$HEAD_SHA\" and (.isCrossRepository | not)) | .number" | head -1)
           if [ -z "$pr" ]; then
             echo "No open PR whose head is $HEAD_SHA (PR closed or newer commits pushed); nothing to do."
             echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
 
-          comments=$(gh pr view "$pr" --repo "$REPO" --json comments --jq '.comments[].body')
+          # Only our own comments count: anyone can write the marker.
+          comments=$(gh api --paginate "repos/$REPO/issues/$pr/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
           attempts=$(grep -c '<!-- agent-ci-fix -->' <<< "$comments" || true)
           echo "PR #$pr, earlier attempts: $attempts"
           if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
@@ -80,25 +88,44 @@ jobs:
             echo "agent=$agent"; echo "model=$model"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v7
-        if: steps.pr.outputs.skip == 'false'
+  fix:
+    name: Fix CI
+    needs: find
+    if: needs.find.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Read only: this token reaches the agent and the code it runs. No id-token: that could be
+    # exchanged for a Claude app token that can push.
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up JDK 25 (Maven comes with the runner)
-        if: steps.pr.outputs.skip == 'false'
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
+
+      - name: Restore Maven cache
+        # Restore only: this job runs PR code, so it must not fill a cache other jobs use.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-test-${{ hashFiles('**/pom.xml') }}
+          restore-keys: ${{ runner.os }}-maven-
 
       - name: Collect failure log and PR
-        if: steps.pr.outputs.skip == 'false'
         env:
-          PR: ${{ steps.pr.outputs.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ needs.find.outputs.number }}
           # Agents read no comments from other people. Inline, not a script: the checkout is the PR
           # branch, which may be older than the script.
           COMMENTS_BY: "${{ github.repository_owner }} github-actions[bot]"
@@ -115,54 +142,109 @@ jobs:
             | "### \($login)\n\n\(.body)\n"' >> .agent/pr.md
           wc -l .agent/ci-failure.log
 
+      - name: Install process isolation
+        # Used by CLAUDE_CODE_SUBPROCESS_ENV_SCRUB below; without it only the variables are removed.
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap socat
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Fix with Claude
-        if: steps.pr.outputs.skip == 'false'
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          # Keep Claude's own token away from the commands it runs (Maven, plugins, tests).
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           # Dependabot runs: workflow_run then acts for Dependabot; add the bot so the action runs.
           allowed_bots: 'dependabot[bot]'
+          # No web access: this agent reads logs and release notes and runs code.
           claude_args: >-
-            --model ${{ steps.pr.outputs.model }}
+            --model ${{ needs.find.outputs.model }}
             --max-turns 80
-            --allowedTools "Read,Glob,Grep,Edit,Write,Bash(mvn:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(ls:*),WebFetch,WebSearch"
+            --permission-mode default
+            --allowedTools "Read(./**),Read(~/.m2/repository/**),Edit(./**),Bash(mvn:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(ls:*)"
+            --disallowedTools "WebFetch,WebSearch,Bash(gh:*)"
           prompt: |
-            Act as the ${{ steps.pr.outputs.agent }} agent defined in
-            .claude/agents/${{ steps.pr.outputs.agent }}.md; follow it exactly.
-            CI failed on branch ${{ github.event.workflow_run.head_branch }} (PR #${{ steps.pr.outputs.number }}).
+            Act as the ${{ needs.find.outputs.agent }} agent defined in
+            .claude/agents/${{ needs.find.outputs.agent }}.md; follow it exactly.
+            CI failed on branch ${{ github.event.workflow_run.head_branch }} (PR #${{ needs.find.outputs.number }}).
             The failing log is .agent/ci-failure.log; the PR and earlier attempts are in .agent/pr.md.
-            This is attempt ${{ steps.pr.outputs.attempt }} of ${{ env.MAX_ATTEMPTS }}.
+            This is attempt ${{ needs.find.outputs.attempt }} of ${{ env.MAX_ATTEMPTS }}.
+
+      - name: Pack the work
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/work"
+          cp -r .agent "$RUNNER_TEMP/work/agent"
+          git add -A
+          git diff --cached --binary "$HEAD_SHA" > "$RUNNER_TEMP/work/changes.patch"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-work
+          path: ${{ runner.temp }}/work
+          retention-days: 5
+
+  publish:
+    name: Publish
+    needs: [ find, fix ]
+    if: ${{ always() && needs.find.outputs.skip == 'false' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write        # rerun failed jobs on infra failures
+      issues: write
+      pull-requests: write
+    env:
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.fix.result == 'success'
+        with:
+          name: agent-work
+          path: ${{ runner.temp }}/work
 
       - name: Commit and push
         id: push
-        if: steps.pr.outputs.skip == 'false'
+        if: needs.fix.result == 'success'
         env:
           PUSH_TOKEN: ${{ secrets.PR_UPDATE_TOKEN }}
         run: |
-          status=$(tr -d '[:space:]' < .agent/status 2>/dev/null || echo blocked)
-          if [ "$status" = "fixed" ]; then
-            bash .github/scripts/agent-commit-push.sh "$BRANCH" .agent/commit-message.txt
-          else
-            echo "pushed=false" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          status=$(tr -d '[:space:]' < "$RUNNER_TEMP/work/agent/status" 2>/dev/null || echo blocked)
+          if [ "$status" != "fixed" ] || [ ! -s "$RUNNER_TEMP/work/changes.patch" ]; then
+            echo "pushed=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
+          # Scripts come from master, never from the PR or the agent's work.
+          cp -r .github/scripts "$RUNNER_TEMP/scripts"
+          git switch -q -c "$BRANCH" "$HEAD_SHA"
+          git apply --index --whitespace=nowarn "$RUNNER_TEMP/work/changes.patch"
+          bash "$RUNNER_TEMP/scripts/agent-commit-push.sh" "$BRANCH" "$RUNNER_TEMP/work/agent/commit-message.txt"
 
       - name: Report
-        if: steps.pr.outputs.skip == 'false' && !cancelled()
+        if: ${{ !cancelled() }}
         env:
-          PR: ${{ steps.pr.outputs.number }}
-          ATTEMPT: ${{ steps.pr.outputs.attempt }}
-          AGENT: ${{ steps.pr.outputs.agent }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ needs.find.outputs.number }}
+          ATTEMPT: ${{ needs.find.outputs.attempt }}
+          AGENT: ${{ needs.find.outputs.agent }}
           PUSHED: ${{ steps.push.outputs.pushed }}
         run: |
           set -uo pipefail
-          status=$(tr -d '[:space:]' < .agent/status 2>/dev/null || echo blocked)
+          status=$(tr -d '[:space:]' < "$RUNNER_TEMP/work/agent/status" 2>/dev/null || echo blocked)
           [ "$status" = "fixed" ] && [ "$PUSHED" != "true" ] && status=blocked
           {
             echo "<!-- agent-ci-fix -->"
             echo "**CI fix attempt $ATTEMPT/$MAX_ATTEMPTS** by \`$AGENT\`: \`$status\` · [run]($RUN_URL) · [failed CI run]($GITHUB_SERVER_URL/$REPO/actions/runs/$FAILED_RUN)"
             echo
-            if [ -s .agent/report.md ]; then cat .agent/report.md; else echo "_No report written._"; fi
+            if [ -s "$RUNNER_TEMP/work/agent/report.md" ]; then cat "$RUNNER_TEMP/work/agent/report.md"; else echo "_No report written._"; fi
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/comment.md"
 

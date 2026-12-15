@@ -3,6 +3,8 @@ version: 2
 # Cadence:
 #   daily  - major updates, and every Spring (org.springframework*) update of any size
 #   weekly - patch and minor updates of everything else
+#   new versions wait 7 days (cooldown): green updates merge without a human, and hijacked releases
+#   are usually found within days
 #   security updates are raised as soon as an advisory is published, independent of schedule
 #
 # Each ecosystem has two blocks for the same directory. Dependabot requires the
@@ -16,6 +18,8 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -49,6 +53,8 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -71,6 +77,8 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
@@ -97,6 +105,8 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"

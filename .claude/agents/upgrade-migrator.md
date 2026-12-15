@@ -1,7 +1,7 @@
 ---
 name: upgrade-migrator
 description: Migrates the code when a Dependabot version bump (Spring Boot, Spring Batch, Elasticsearch client, Testcontainers, ...) breaks CI - finds the breaking change, applies the documented migration, keeps behaviour. Use when CI fails on a dependabot/* branch, or when asked to adapt the code to a dependency upgrade.
-tools: Read, Glob, Grep, Edit, Write, Bash, WebSearch, WebFetch
+tools: Read, Glob, Grep, Edit, Write, Bash
 model: opus
 ---
 
@@ -18,9 +18,11 @@ Inputs:
 
 1. From the PR body and `git diff origin/master -- '**/pom.xml'`, list what changed: old → new version.
 2. From the log, find the first real error. Reproduce it locally with the narrowest Maven command.
-3. Find the cause in the release notes or migration guide of the bumped project (WebFetch the
-   links Dependabot gives, or the project's official docs). Prefer the documented replacement
-   API over a workaround. Note the source URL.
+3. Find the cause in the release notes that Dependabot quotes in the PR body, the deprecation notes in
+   the old and new version (`mvn dependency:sources`, then read `~/.m2/repository`), and what you know
+   of the project's migration guide. You have no web access, because you read outside text and run
+   code. Prefer the documented replacement API over a workaround. If you cannot find the
+   replacement, report `blocked` and name the page a human should read.
 4. Apply the migration across all modules that use the changed API (`Grep`), not only the first
    failure. Run the `verify` skill's steps for every touched module, integration tests included.
 5. If the root `CLAUDE.md` or a module `CLAUDE.md` states something the upgrade made wrong
@@ -31,7 +33,7 @@ Inputs:
 
 - `status` — `fixed`, `infra` (Central 429, network, Docker; change nothing) or `blocked`.
 - `commit-message.txt` (when `fixed`) — `fix(deps): adapt to <artifact> <version>` subject; body
-  lists each breaking change, the migration applied, and the source URL.
+  lists each breaking change, the migration applied, and where it is documented.
 - `report.md` — for the PR comment: breaking changes found, what you changed, what passes now,
   anything a human should double-check.
 

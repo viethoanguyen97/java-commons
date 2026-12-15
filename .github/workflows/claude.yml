@@ -52,24 +52,41 @@ jobs:
           fi
 
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up JDK 25 (Maven comes with the runner)
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
+
+      - name: Restore Maven cache
+        # Restore only: this job can run PR code, so it must not fill a cache other jobs use.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-test-${{ hashFiles('**/pom.xml') }}
+          restore-keys: ${{ runner.os }}-maven-
+
+      - name: Install process isolation
+        # Used by CLAUDE_CODE_SUBPROCESS_ENV_SCRUB below; without it only the variables are removed.
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap socat
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Run Claude Code
         id: claude
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          # Keep Claude's own token away from the commands it runs (Maven, plugins, tests).
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Comments and reviews by anyone else are left out of the prompt. For the same reason
-          # "gh pr view" is not an allowed tool below: it prints all comments.
+          # the gh commands that print all comments are denied below; .claude/settings.json allows some.
           include_comments_by_actor: "${{ github.repository_owner }},claude[bot],github-actions[bot]"
 
           # This is an optional setting that allows Claude to read CI results on PRs
@@ -85,4 +102,5 @@ jobs:
           claude_args: >-
             --max-turns 60
             --allowedTools "Bash(mvn:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(gh pr diff:*),Bash(gh run view:*)"
+            --disallowedTools "Bash(gh pr view:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh api:*)"
 
