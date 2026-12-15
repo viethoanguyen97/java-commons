@@ -198,8 +198,8 @@ jobs:
           title: 'docs: sync dependency versions'
           commit-message: 'docs: sync dependency versions'
           body-path: ${{ runner.temp }}/pr-body.md
+          # Only files that exist: one missing path makes `git add` stage nothing. Add AGENTS.md here if it is created.
           add-paths: |
             README.md
             CLAUDE.md
-            AGENTS.md
             .github/dependency-versions.properties
