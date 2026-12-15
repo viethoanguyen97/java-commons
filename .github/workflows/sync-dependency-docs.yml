@@ -10,11 +10,12 @@ name: Sync Dependency Docs
 # 3. All changes go to one rolling PR on chore/sync-dependency-docs, which
 #    dependabot-auto-merge.yml merges once CI passes.
 on:
-  push:
+  # After every CI run on master. Not `push`: claude-code-action does not support push events
+  # ("Unsupported event type: push"). workflow_run checks out master, never the triggering run's code.
+  workflow_run:
+    workflows: [ CI ]
+    types: [ completed ]
     branches: [ master ]
-    paths:
-      - '**/pom.xml'
-      - '.github/workflows/ci.yml'
   schedule:
     - cron: '0 6 * * 1'  # weekly safety net, Monday 06:00 UTC
   workflow_dispatch:
@@ -34,6 +35,11 @@ env:
 jobs:
   sync:
     name: Sync dependency versions into docs
+    # `branches` matches a PR's head branch name too, so accept only CI runs of pushes to this repository.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read
