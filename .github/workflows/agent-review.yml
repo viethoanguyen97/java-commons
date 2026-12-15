@@ -122,10 +122,12 @@ jobs:
           # Runs started by Dependabot only see Dependabot secrets: CLAUDE_CODE_OAUTH_TOKEN
           # must also be set under Settings > Secrets and variables > Dependabot.
           allowed_bots: 'dependabot[bot],github-actions[bot]'
+          # The path rule must be Edit(...): it also covers the Write tool, while a Write(...) path
+          # rule grants nothing. Every other path stays denied.
           claude_args: >-
             --model sonnet
             --max-turns 40
-            --allowedTools "Read,Glob,Grep,Write(.agent/review.json)"
+            --allowedTools "Read,Glob,Grep,Edit(.agent/review.json)"
             --disallowedTools "Bash,Edit,WebFetch,WebSearch"
           prompt: |
             Act as the reviewer defined in .agent/reviewer.md; follow it exactly.
